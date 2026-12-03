@@ -61,6 +61,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
   var _probing = false;
   var _refreshTick = 0;
   var _runId = 0;
+  RouteTracker? _routeTracker;
   _DetectionKey? _scheduledKey;
   _DetectionKey? _probedKey;
   _DetectionSnapshot? _snapshot;
@@ -68,14 +69,15 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
   @override
   void initState() {
     super.initState();
-    ref.read(routeTrackerProvider.notifier).attach();
+    _routeTracker = ref.read(routeTrackerProvider.notifier);
+    _routeTracker?.attach();
     unawaited(_loadSettings());
   }
 
   @override
   void dispose() {
     _runId++;
-    ref.read(routeTrackerProvider.notifier).detach();
+    _routeTracker?.detach();
     super.dispose();
   }
 
