@@ -3,6 +3,7 @@ export 'connections_table.dart';
 export 'current_outbound.dart';
 export 'intranet_ip.dart';
 export 'memory_info.dart';
+export 'network_detection.dart';
 export 'network_takeover.dart';
 export 'outbound_mode.dart';
 export 'profiles.dart';

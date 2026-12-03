@@ -36,6 +36,26 @@ class Preferences {
     return _instance!;
   }
 
+  Future<bool> getDetectionMaskIp() async {
+    final preferences = await _store.value;
+    return preferences?.getBool(networkDetectionMaskIpKey) ?? true;
+  }
+
+  Future<void> setDetectionMaskIp(bool value) async {
+    final preferences = await _store.value;
+    await preferences?.setBool(networkDetectionMaskIpKey, value);
+  }
+
+  Future<String?> getDetectionSourceId() async {
+    final preferences = await _store.value;
+    return preferences?.getString(networkDetectionSourceKey);
+  }
+
+  Future<void> setDetectionSourceId(String value) async {
+    final preferences = await _store.value;
+    await preferences?.setString(networkDetectionSourceKey, value);
+  }
+
   Future<int> getVersion() async {
     final preferences = await _store.value;
     return preferences?.getInt('version') ?? 0;

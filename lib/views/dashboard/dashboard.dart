@@ -152,6 +152,7 @@ class _DesktopDashboard extends StatelessWidget {
     final middleHeight = (compact ? 152 : 176) * scale;
     final tablesHeight = connectionsTableMinHeight(density, scale);
     final summaryHeight = (compact ? 112 : 120) * scale;
+    final detectionHeight = (compact ? 248 : 272) * scale;
     return LayoutBuilder(
       builder: (context, constraints) {
         final room =
@@ -206,6 +207,7 @@ class _DesktopDashboard extends StatelessWidget {
                     (1, SpeedCard(direction: TrafficDirection.download)),
                   ]),
                 ),
+                row(const [(2, NetworkDetectionCard())]),
                 sized(
                   controlHeight,
                   const RepaintBoundary(child: OutboundModeBar()),
@@ -233,6 +235,7 @@ class _DesktopDashboard extends StatelessWidget {
               (1, SpeedCard(direction: TrafficDirection.download)),
             ]),
           ),
+          row(const [(4, NetworkDetectionCard())]),
           sized(
             controlHeight,
             row([(2, const OutboundModeBar()), ...switches]),
@@ -257,7 +260,8 @@ class _DesktopDashboard extends StatelessWidget {
             topHeight +
             controlHeight +
             middleHeight +
-            gap * 3;
+            detectionHeight +
+            gap * 4;
         final tablesFit = constraints.maxHeight >= rowsHeight + tablesHeight;
         final fills = constraints.maxHeight >= rowsHeight + summaryHeight;
         return SingleChildScrollView(
