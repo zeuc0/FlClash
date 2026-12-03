@@ -207,7 +207,10 @@ class _DesktopDashboard extends StatelessWidget {
                     (1, SpeedCard(direction: TrafficDirection.download)),
                   ]),
                 ),
-                row(const [(2, NetworkDetectionCard())]),
+                sized(
+                  detectionHeight,
+                  row(const [(2, NetworkDetectionCard())]),
+                ),
                 sized(
                   controlHeight,
                   const RepaintBoundary(child: OutboundModeBar()),
@@ -235,7 +238,7 @@ class _DesktopDashboard extends StatelessWidget {
               (1, SpeedCard(direction: TrafficDirection.download)),
             ]),
           ),
-          row(const [(4, NetworkDetectionCard())]),
+          sized(detectionHeight, row(const [(4, NetworkDetectionCard())])),
           sized(
             controlHeight,
             row([(2, const OutboundModeBar()), ...switches]),
