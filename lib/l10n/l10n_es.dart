@@ -91,6 +91,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get networkDetectionNoProxy => 'Ningún proxy seleccionado';
 
   @override
+  String get networkDetectionDirect => 'Salida directa: sin cadena de nodos';
+
+  @override
   String get outboundMode => 'Modo de salida';
 
   @override

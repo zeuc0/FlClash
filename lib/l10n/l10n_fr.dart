@@ -90,6 +90,10 @@ class AppLocalizationsFr extends AppLocalizations {
   String get networkDetectionNoProxy => 'Aucun proxy sélectionné';
 
   @override
+  String get networkDetectionDirect =>
+      'Sortie directe — aucune chaîne de nœuds';
+
+  @override
   String get outboundMode => 'Mode sortant';
 
   @override

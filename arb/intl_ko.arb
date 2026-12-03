@@ -26,6 +26,7 @@
   "networkDetectionSource": "데이터 소스",
   "networkDetectionSourceAuto": "자동",
   "networkDetectionNoProxy": "선택된 프록시 없음",
+  "networkDetectionDirect": "직접 아웃바운드 — 노드 체인 없음",
   "outboundMode": "아웃바운드 모드",
   "serviceStatus": "서비스 상태",
   "serviceRestricted": "접근 제한됨",

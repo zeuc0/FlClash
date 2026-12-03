@@ -26,6 +26,7 @@
   "networkDetectionSource": "Source de données",
   "networkDetectionSourceAuto": "Auto",
   "networkDetectionNoProxy": "Aucun proxy sélectionné",
+  "networkDetectionDirect": "Sortie directe — aucune chaîne de nœuds",
   "outboundMode": "Mode sortant",
   "serviceStatus": "État des services",
   "serviceRestricted": "Accès restreint",

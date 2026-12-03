@@ -26,6 +26,7 @@
   "networkDetectionSource": "データソース",
   "networkDetectionSourceAuto": "自動",
   "networkDetectionNoProxy": "プロキシが選択されていません",
+  "networkDetectionDirect": "直接接続のため、ノードチェーンはありません",
   "outboundMode": "アウトバウンドモード",
   "serviceStatus": "サービスの状態",
   "serviceRestricted": "アクセス制限",

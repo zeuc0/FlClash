@@ -26,6 +26,7 @@
   "networkDetectionSource": "Источник данных",
   "networkDetectionSourceAuto": "Авто",
   "networkDetectionNoProxy": "Прокси не выбран",
+  "networkDetectionDirect": "Прямой выход — цепочки узлов нет",
   "outboundMode": "Режим исходящего трафика",
   "serviceStatus": "Состояние сервисов",
   "serviceRestricted": "Доступ ограничен",

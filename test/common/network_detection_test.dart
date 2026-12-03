@@ -145,6 +145,8 @@ void main() {
     expect(hops.first.port, 20002);
     expect(hops.last.port, 20003);
     expect(hops.last.type, 'trojan');
+    expect(entryHopOf(hops).name, 'relay');
+    expect(physicalHopOrder(hops).map((hop) => hop.name), ['relay', 'leaf']);
   });
 
   test('resolveChain stops at a cycle or a missing definition', () async {
@@ -194,7 +196,7 @@ void main() {
     expect(emptyDialer.length, 1);
   });
 
-  test('probeEntry resolves, times the dial and reads geo directly', () async {
+  test('probeEntry resolves and times the dial, geo follows the ip', () async {
     final requested = <Uri>[];
     final dialed = <(InternetAddress, int)>[];
     final runner = NetworkDetectionRunner(
@@ -218,45 +220,64 @@ void main() {
         server: 'entry.example.com',
         port: 20002,
       ),
-      source: DetectionGeoSource.auto,
     );
     expect(entry.ip, '59.38.1.2');
     expect(entry.delayMs, 18);
-    expect(entry.geo?.city, 'Guangzhou');
-    expect(entry.geo?.asn, 4134);
+    expect(entry.geo, isNull);
     expect(dialed.length, 1);
     expect(dialed.single.$1.address, '59.38.1.2');
     expect(dialed.single.$2, 20002);
+    final geo = await runner.probeEntryGeo(entry.ip, DetectionGeoSource.auto);
+    expect(geo?.city, 'Guangzhou');
+    expect(geo?.asn, 4134);
     expect(requested.single.path, '/json/59.38.1.2');
   });
 
-  test(
-    'probeEntry falls back to a hostname geo query on Fake-IP dns',
-    () async {
-      final requested = <Uri>[];
-      final runner = NetworkDetectionRunner(
-        lookup: (host) async => [InternetAddress('198.18.0.5')],
-        connect: (address, port) async =>
-            throw const SocketException('no route'),
-        fetch: (url) async {
-          requested.add(url);
-          return '{"status":"success","query":"59.38.9.9","country":"China",'
-              '"countryCode":"CN","city":"Guangzhou"}';
-        },
-      );
-      final entry = await runner.probeEntry(
-        const DetectionHop(
-          name: 'node',
-          server: 'entry.example.com',
-          port: 20002,
-        ),
-        source: DetectionGeoSource.auto,
-      );
-      expect(entry.ip, '59.38.9.9');
-      expect(entry.delayMs, isNull);
-      expect(requested.single.path, '/json/entry.example.com');
-    },
-  );
+  test('probeEntry leaves the address unknown on Fake-IP-only dns', () async {
+    final requested = <Uri>[];
+    final runner = NetworkDetectionRunner(
+      lookup: (host) async => [InternetAddress('198.18.0.5')],
+      connect: (address, port) async => throw const SocketException('no route'),
+      fetch: (url) async {
+        requested.add(url);
+        return '{"status":"success","query":"59.38.9.9","country":"China",'
+            '"countryCode":"CN","city":"Guangzhou"}';
+      },
+    );
+    final entry = await runner.probeEntry(
+      const DetectionHop(
+        name: 'node',
+        server: 'entry.example.com',
+        port: 20002,
+      ),
+    );
+    expect(entry.ip, isNull);
+    expect(entry.delayMs, isNull);
+    expect(entry.geo, isNull);
+    expect(requested, isEmpty);
+    expect(
+      await runner.probeEntryGeo(entry.ip, DetectionGeoSource.auto),
+      isNull,
+    );
+  });
+
+  test('a live dialed address wins over a fresh resolution', () async {
+    final runner = NetworkDetectionRunner(
+      lookup: (host) async => [InternetAddress('59.38.1.2')],
+      connect: (address, port) async => 18,
+      fetch: (url) async => throw HttpException('down', uri: url),
+    );
+    final entry = await runner.probeEntry(
+      const DetectionHop(
+        name: 'node',
+        server: 'entry.example.com',
+        port: 20002,
+      ),
+      liveIp: '203.0.113.7',
+    );
+    expect(entry.ip, '203.0.113.7');
+    expect(entry.delayMs, 18);
+  });
 
   test('probeEntry handles literal servers and failures', () async {
     var lookups = 0;
@@ -270,23 +291,112 @@ void main() {
     );
     final literal = await runner.probeEntry(
       const DetectionHop(name: 'lan', server: '192.168.1.10', port: 8080),
-      source: DetectionGeoSource.auto,
     );
     expect(lookups, 0);
     expect(literal.ip, '192.168.1.10');
     expect(literal.delayMs, 22);
     expect(literal.geo, isNull);
-    final noServer = await runner.probeEntry(
-      const DetectionHop(name: 'bare'),
-      source: DetectionGeoSource.auto,
-    );
+    final noServer = await runner.probeEntry(const DetectionHop(name: 'bare'));
     expect(noServer.ip, isNull);
     expect(noServer.delayMs, isNull);
     expect(noServer.geo, isNull);
-    final sbOnly = await runner.probeEntry(
-      const DetectionHop(name: 'node', server: 'entry.example.com', port: 1),
-      source: DetectionGeoSource.ipSb,
+    expect(
+      await runner.probeEntryGeo('59.38.1.2', DetectionGeoSource.ipSb),
+      isNull,
     );
-    expect(sbOnly.geo, isNull);
+  });
+
+  group('sameIp', () {
+    test('compares parsed addresses, not spellings', () {
+      expect(sameIp('1.2.3.4', '1.2.3.4'), isTrue);
+      expect(sameIp('1.2.3.4', '1.2.3.5'), isFalse);
+      expect(sameIp('2607:8700:0:0:0:0:0:1', '2607:8700::1'), isTrue);
+      expect(sameIp('::ffff:1.2.3.4', '1.2.3.4'), isTrue);
+      expect(sameIp('example.test', '1.2.3.4'), isFalse);
+      expect(sameIp(null, '1.2.3.4'), isFalse);
+      expect(sameIp(null, null), isFalse);
+    });
+  });
+
+  group('validateLandingChains', () {
+    test('the dialed leaf heads the chain', () {
+      expect(validateLandingChains(['N0', 'G0'], 'N0'), isTrue);
+      expect(validateLandingChains(['DIRECT'], 'N0'), isFalse);
+      expect(validateLandingChains(['G0', 'N0'], 'N0'), isFalse);
+      expect(validateLandingChains([], 'N0'), isFalse);
+    });
+  });
+
+  group('acceptLanding', () {
+    test('one hop leaves through the address it entered on', () {
+      expect(
+        acceptLanding(isRelay: false, entryIp: '1.2.3.4', landingIp: '1.2.3.4'),
+        isTrue,
+      );
+      expect(
+        acceptLanding(isRelay: false, entryIp: '1.2.3.4', landingIp: '5.6.7.8'),
+        isFalse,
+      );
+    });
+
+    test('a relay leaves through another address', () {
+      expect(
+        acceptLanding(isRelay: true, entryIp: '1.2.3.4', landingIp: '5.6.7.8'),
+        isTrue,
+      );
+      expect(
+        acceptLanding(isRelay: true, entryIp: '1.2.3.4', landingIp: '1.2.3.4'),
+        isFalse,
+      );
+    });
+
+    test('an unknown entry address leaves the chain check standing', () {
+      expect(
+        acceptLanding(isRelay: false, entryIp: null, landingIp: '1.2.3.4'),
+        isTrue,
+      );
+    });
+  });
+
+  group('pickLiveEntryIp', () {
+    LiveEntryRecord record(
+      List<String> chains,
+      String remoteDestination, {
+      bool isActive = true,
+      DateTime? start,
+    }) {
+      return (
+        chains: chains,
+        remoteDestination: remoteDestination,
+        isActive: isActive,
+        start: start ?? DateTime(2026, 12, 3, 21),
+      );
+    }
+
+    test('prefers the newest live connection through the leaf', () {
+      final records = [
+        record(
+          ['N0'],
+          '5.6.7.8',
+          isActive: false,
+          start: DateTime(2026, 12, 3, 22),
+        ),
+        record(['N0'], '1.2.3.4', start: DateTime(2026, 12, 3, 21)),
+        record(['N0'], '9.9.9.9', start: DateTime(2026, 12, 3, 20)),
+      ];
+      expect(pickLiveEntryIp(records, 'N0'), '1.2.3.4');
+    });
+
+    test('ignores other leaves, direct dials and private addresses', () {
+      final records = [
+        record(['OTHER'], '1.2.3.4'),
+        record(['DIRECT'], '1.2.3.4'),
+        record(['N0'], '198.18.0.9'),
+        record(['N0'], 'entry.test'),
+        record(['N0'], ''),
+        record([], '1.2.3.4'),
+      ];
+      expect(pickLiveEntryIp(records, 'N0'), isNull);
+    });
   });
 }

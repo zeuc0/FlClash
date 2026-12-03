@@ -257,7 +257,7 @@ DetectionHop _hopOf(Map<String, dynamic> definition, String fallbackName) {
   );
 }
 
-// Hops run entry first: the leaf, then each dialer-proxy until one has none.
+// Definition order: leaf first, then each dialer-proxy; traffic crosses in reverse.
 Future<List<DetectionHop>> resolveChain(
   Future<Map<String, dynamic>?> Function(String name) fetchDefinition,
   String leafName, {
@@ -280,6 +280,77 @@ Future<List<DetectionHop>> resolveChain(
   }
   if (hops.isEmpty) hops.add(DetectionHop(name: leafName));
   return hops;
+}
+
+DetectionHop entryHopOf(List<DetectionHop> hops) => hops.last;
+
+List<DetectionHop> physicalHopOrder(List<DetectionHop> hops) =>
+    hops.reversed.toList();
+
+String? _canonicalIp(String value) {
+  final address = InternetAddress.tryParse(value);
+  if (address == null) return null;
+  var bytes = address.rawAddress;
+  if (bytes.length == 16 &&
+      bytes.sublist(0, 10).every((byte) => byte == 0) &&
+      bytes[10] == 0xff &&
+      bytes[11] == 0xff) {
+    bytes = bytes.sublist(12);
+  }
+  if (bytes.length == 4) return bytes.join('.');
+  final groups = [
+    for (var i = 0; i < 16; i += 2) (bytes[i] << 8) | bytes[i + 1],
+  ];
+  return groups.map((group) => group.toRadixString(16)).join(':');
+}
+
+bool sameIp(String? a, String? b) {
+  if (a == null || b == null) return false;
+  final first = _canonicalIp(a);
+  return first != null && first == _canonicalIp(b);
+}
+
+bool validateLandingChains(List<String> chains, String leaf) =>
+    chains.isNotEmpty && chains.first == leaf;
+
+bool acceptLanding({
+  required bool isRelay,
+  required String? entryIp,
+  required String? landingIp,
+}) {
+  if (entryIp == null || landingIp == null) return true;
+  return sameIp(entryIp, landingIp) == !isRelay;
+}
+
+typedef LiveEntryRecord = ({
+  List<String> chains,
+  String remoteDestination,
+  bool isActive,
+  DateTime start,
+});
+
+String? _publicIp(String value) {
+  final address = InternetAddress.tryParse(value);
+  if (address == null) return null;
+  return isGlobalUnicastIp(address.address) ? address.address : null;
+}
+
+String? pickLiveEntryIp(Iterable<LiveEntryRecord> records, String leaf) {
+  LiveEntryRecord? best;
+  String? bestIp;
+  for (final record in records) {
+    if (record.chains.isEmpty || record.chains.first != leaf) continue;
+    final ip = _publicIp(record.remoteDestination);
+    if (ip == null) continue;
+    if (best == null ||
+        (record.isActive && !best.isActive) ||
+        (record.isActive == best.isActive &&
+            record.start.isAfter(best.start))) {
+      best = record;
+      bestIp = ip;
+    }
+  }
+  return bestIp;
 }
 
 typedef DetectionFetch = Future<String> Function(Uri url);
@@ -333,23 +404,31 @@ class NetworkDetectionRunner {
     }
   }
 
-  Future<DetectionEntry> probeEntry(
-    DetectionHop hop, {
-    required DetectionGeoSource source,
-  }) async {
+  Future<DetectionEntry> probeEntry(DetectionHop hop, {String? liveIp}) async {
     final server = hop.server;
     final resolved = await _resolveEntryAddress(server);
     final delayMs = await _probeDelay(server, resolved, hop.port);
-    final geo = await _probeEntryGeo(server, resolved?.address, source);
     return DetectionEntry(
       name: hop.name,
       type: hop.type,
       server: server,
       port: hop.port,
-      ip: geo?.ip ?? resolved?.address,
+      ip: liveIp ?? resolved?.address,
       delayMs: delayMs,
-      geo: geo,
     );
+  }
+
+  Future<DetectionGeo?> probeEntryGeo(
+    String? ip,
+    DetectionGeoSource source,
+  ) async {
+    if (ip == null) return null;
+    if (source != DetectionGeoSource.ipSb) {
+      final fromIpApi = await _fetchGeo(ipApiQueryUrl(ip), parseIpApiGeo);
+      if (fromIpApi != null) return fromIpApi;
+      if (source == DetectionGeoSource.ipApi) return null;
+    }
+    return _fetchGeo(ipSbQueryUrl(ip), parseIpSbGeo);
   }
 
   // A literal address is the configured server itself; a resolved name that
@@ -384,24 +463,6 @@ class NetworkDetectionRunner {
     } catch (_) {
       return null;
     }
-  }
-
-  Future<DetectionGeo?> _probeEntryGeo(
-    String? server,
-    String? ip,
-    DetectionGeoSource source,
-  ) async {
-    if (server == null) return null;
-    if (source != DetectionGeoSource.ipSb) {
-      final fromIpApi = await _fetchGeo(
-        ipApiQueryUrl(ip ?? server),
-        parseIpApiGeo,
-      );
-      if (fromIpApi != null) return fromIpApi;
-      if (source == DetectionGeoSource.ipApi) return null;
-    }
-    if (ip != null) return _fetchGeo(ipSbQueryUrl(ip), parseIpSbGeo);
-    return null;
   }
 
   Future<DetectionGeo?> _fetchGeo(

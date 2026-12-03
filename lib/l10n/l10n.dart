@@ -270,6 +270,12 @@ abstract class AppLocalizations {
   /// **'No proxy selected'**
   String get networkDetectionNoProxy;
 
+  /// No description provided for @networkDetectionDirect.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct outbound — no node chain'**
+  String get networkDetectionDirect;
+
   /// No description provided for @outboundMode.
   ///
   /// In en, this message translates to:

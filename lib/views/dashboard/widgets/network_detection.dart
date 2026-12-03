@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fl_clash/common/common.dart';
 import 'package:fl_clash/common/network_detection.dart';
+import 'package:fl_clash/enum/enum.dart';
 import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/ui/icons/icons.dart';
@@ -34,6 +35,9 @@ class _DetectionSnapshot {
     required this.entry,
     required this.landing,
     required this.landingDelayMs,
+    required this.coreEpoch,
+    required this.routeVersion,
+    required this.hostEpoch,
   });
 
   final String leafName;
@@ -41,6 +45,9 @@ class _DetectionSnapshot {
   final DetectionEntry entry;
   final DetectionGeo? landing;
   final int? landingDelayMs;
+  final int coreEpoch;
+  final int routeVersion;
+  final int hostEpoch;
 
   bool get isRelay => hops.length > 1;
 }
@@ -101,7 +108,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     _probedKey = key;
     final runId = ++_runId;
     final leafName = key.leaf;
-    if (leafName.isEmpty) {
+    if (leafName.isEmpty || _isDirectLeaf(leafName)) {
       setState(() {
         _snapshot = null;
         _probing = false;
@@ -116,6 +123,9 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
           entry: DetectionEntry(name: leafName),
           landing: null,
           landingDelayMs: null,
+          coreEpoch: key.coreEpoch,
+          routeVersion: key.routeVersion,
+          hostEpoch: key.hostEpoch,
         );
         _probing = false;
       });
@@ -124,20 +134,85 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     setState(() => _probing = true);
     final hops = await _resolveHops(leafName);
     if (!_isCurrent(runId)) return;
-    final entry = await _runner.probeEntry(hops.first, source: key.source);
+    final liveIp = await _readLiveEntryIp(leafName);
+    if (!_isCurrent(runId)) return;
+    var entry = await _runner.probeEntry(entryHopOf(hops), liveIp: liveIp);
     if (!_isCurrent(runId)) return;
     final landing = await _probeLanding(key);
     if (!_isCurrent(runId)) return;
+    DetectionGeo? landingGeo;
+    if (validateLandingChains(landing.chains, leafName) &&
+        acceptLanding(
+          isRelay: hops.length > 1,
+          entryIp: entry.ip,
+          landingIp: landing.geo?.ip,
+        )) {
+      landingGeo = landing.geo;
+    }
+    if (landingGeo != null &&
+        entry.ip != null &&
+        sameIp(landingGeo.ip, entry.ip)) {
+      entry = DetectionEntry(
+        name: entry.name,
+        type: entry.type,
+        server: entry.server,
+        port: entry.port,
+        ip: entry.ip,
+        delayMs: entry.delayMs,
+        geo: landingGeo,
+      );
+    } else {
+      final geo = await _runner.probeEntryGeo(entry.ip, key.source);
+      if (!_isCurrent(runId)) return;
+      entry = DetectionEntry(
+        name: entry.name,
+        type: entry.type,
+        server: entry.server,
+        port: entry.port,
+        ip: entry.ip,
+        delayMs: entry.delayMs,
+        geo: geo,
+      );
+    }
     setState(() {
       _snapshot = _DetectionSnapshot(
         leafName: leafName,
         hops: hops,
         entry: entry,
-        landing: landing.geo,
-        landingDelayMs: landing.delayMs,
+        landing: landingGeo,
+        landingDelayMs: landingGeo == null ? null : landing.delayMs,
+        coreEpoch: key.coreEpoch,
+        routeVersion: key.routeVersion,
+        hostEpoch: key.hostEpoch,
       );
       _probing = false;
     });
+  }
+
+  bool _isDirectLeaf(String leaf) =>
+      leaf == RuleTarget.DIRECT.value || leaf == RuleTarget.REJECT.value;
+
+  /// The address the leaf's newest connection actually dialed, if any: the
+  /// resolved config address as observed, which wins over a fresh lookup.
+  Future<String?> _readLiveEntryIp(String leafName) async {
+    final core = ref.read(coreHandlerProvider);
+    try {
+      return await core.getConnectionsWith(
+        (infos) => pickLiveEntryIp(
+          infos.map(
+            (info) => (
+              chains: info.chains,
+              remoteDestination: info.metadata.remoteDestination,
+              isActive: info.isActive,
+              start: info.start,
+            ),
+          ),
+          leafName,
+        ),
+      );
+    } catch (_) {
+      return null;
+    }
   }
 
   bool _isCurrent(int runId) => mounted && runId == _runId;
@@ -159,10 +234,11 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     }
   }
 
-  Future<({DetectionGeo? geo, int? delayMs})> _probeLanding(
-    _DetectionKey key,
-  ) async {
-    if (!key.isStart) return (geo: null, delayMs: null);
+  Future<({DetectionGeo? geo, int? delayMs, List<String> chains})>
+  _probeLanding(_DetectionKey key) async {
+    if (!key.isStart) {
+      return (geo: null, delayMs: null, chains: const <String>[]);
+    }
     final core = ref.read(coreHandlerProvider);
     try {
       final result = await core.outboundIp(
@@ -173,14 +249,15 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
         ),
       );
       if (result.error != null || result.body.isEmpty) {
-        return (geo: null, delayMs: null);
+        return (geo: null, delayMs: null, chains: result.chains);
       }
       return (
         geo: parseProxiedGeo(result.url, result.body),
         delayMs: result.delay > 0 ? result.delay : null,
+        chains: result.chains,
       );
     } catch (_) {
-      return (geo: null, delayMs: null);
+      return (geo: null, delayMs: null, chains: const <String>[]);
     }
   }
 
@@ -233,6 +310,11 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     }
     final localizations = context.appLocalizations;
     final snapshot = _snapshot;
+    final stale =
+        snapshot != null &&
+        (snapshot.coreEpoch != route.coreEpoch ||
+            snapshot.routeVersion != route.routeVersion ||
+            snapshot.hostEpoch != route.hostEpoch);
     final flag = flagEmoji(snapshot?.landing?.countryCode);
     final title = flag == null
         ? localizations.networkDetection
@@ -305,7 +387,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
                 ),
             ],
           ),
-          _buildBody(context, leafName, snapshot, groupMembers, isStart),
+          _buildBody(context, leafName, snapshot, groupMembers, isStart, stale),
         ],
       ),
     );
@@ -317,10 +399,27 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     _DetectionSnapshot? snapshot,
     Map<String, List<String>> groupMembers,
     bool isStart,
+    bool stale,
   ) {
     final localizations = context.appLocalizations;
-    if (snapshot == null) {
-      if (_probing) {
+    if (leafName.isEmpty) {
+      return Text(
+        localizations.networkDetectionNoProxy,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: DashboardText.label(context),
+      );
+    }
+    if (_isDirectLeaf(leafName)) {
+      return Text(
+        localizations.networkDetectionDirect,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: DashboardText.label(context),
+      );
+    }
+    if (snapshot == null || stale) {
+      if (_probing || stale) {
         final style = _valueStyle(context);
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -333,9 +432,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
         );
       }
       return Text(
-        leafName.isEmpty
-            ? localizations.networkDetectionNoProxy
-            : localizations.serviceFailed,
+        localizations.serviceFailed,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: DashboardText.label(context),
@@ -359,7 +456,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     Map<String, List<String>> groupMembers,
     bool isStart,
   ) {
-    final hops = snapshot.hops;
+    final ordered = physicalHopOrder(snapshot.hops);
     final children = <Widget>[
       _ChainRow(
         glyph: AppGlyphs.target,
@@ -367,16 +464,12 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
         child: _entryLine(context, snapshot),
       ),
     ];
-    for (var i = 1; i < hops.length; i++) {
+    for (final hop in ordered.skip(1)) {
       children.add(
         _ChainRow(
           glyph: AppGlyphs.link,
           lineBelow: true,
-          child: _relayLine(
-            context,
-            hops[i],
-            groupNameOf(groupMembers, hops[i].name),
-          ),
+          child: _relayLine(context, hop, groupNameOf(groupMembers, hop.name)),
         ),
       );
     }

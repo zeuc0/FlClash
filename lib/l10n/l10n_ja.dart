@@ -90,6 +90,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get networkDetectionNoProxy => 'プロキシが選択されていません';
 
   @override
+  String get networkDetectionDirect => '直接接続のため、ノードチェーンはありません';
+
+  @override
   String get outboundMode => 'アウトバウンドモード';
 
   @override
