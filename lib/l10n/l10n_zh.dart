@@ -48,6 +48,48 @@ class AppLocalizationsZh extends AppLocalizations {
   String get networkSpeed => '网络速度';
 
   @override
+  String get networkDetection => '网络检测';
+
+  @override
+  String get networkDetectionEntry => '入口';
+
+  @override
+  String get networkDetectionExit => '落地';
+
+  @override
+  String get networkDetectionChain => '链路';
+
+  @override
+  String get networkDetectionRelay => '中转';
+
+  @override
+  String get networkDetectionNode => '节点';
+
+  @override
+  String get networkDetectionLocation => '位置';
+
+  @override
+  String get networkDetectionRegion => '地区';
+
+  @override
+  String get networkDetectionCity => '城市';
+
+  @override
+  String get networkDetectionMaskIp => 'IP 脱敏';
+
+  @override
+  String get networkDetectionMaskIpDesc => '只显示前两段';
+
+  @override
+  String get networkDetectionSource => '数据源';
+
+  @override
+  String get networkDetectionSourceAuto => '自动';
+
+  @override
+  String get networkDetectionNoProxy => '未选择节点';
+
+  @override
   String get outboundMode => '出站模式';
 
   @override

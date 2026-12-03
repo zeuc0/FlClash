@@ -108,6 +108,19 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
       });
       return;
     }
+    if (!key.isStart) {
+      setState(() {
+        _snapshot = _DetectionSnapshot(
+          leafName: leafName,
+          hops: [DetectionHop(name: leafName)],
+          entry: DetectionEntry(name: leafName),
+          landing: null,
+          landingDelayMs: null,
+        );
+        _probing = false;
+      });
+      return;
+    }
     setState(() => _probing = true);
     final hops = await _resolveHops(leafName);
     if (!_isCurrent(runId)) return;
@@ -404,7 +417,12 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
               style: _valueStyle(context),
             ),
             Expanded(
-              child: DashboardFitText(display, style: _valueStyle(context)),
+              child: Text(
+                display,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _valueStyle(context),
+              ),
             ),
           ],
         ),
@@ -469,7 +487,12 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
               style: _valueStyle(context),
             ),
             Expanded(
-              child: DashboardFitText(display, style: _valueStyle(context)),
+              child: Text(
+                display,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _valueStyle(context),
+              ),
             ),
           ],
         ),
@@ -619,6 +642,7 @@ class _ChainRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = DashboardColors.of(context);
+    // No LayoutBuilder below: IntrinsicHeight measures intrinsic dimensions.
     return IntrinsicHeight(
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,

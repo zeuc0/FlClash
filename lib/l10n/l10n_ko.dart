@@ -48,6 +48,48 @@ class AppLocalizationsKo extends AppLocalizations {
   String get networkSpeed => '네트워크 속도';
 
   @override
+  String get networkDetection => '네트워크 감지';
+
+  @override
+  String get networkDetectionEntry => '진입';
+
+  @override
+  String get networkDetectionExit => '진출';
+
+  @override
+  String get networkDetectionChain => '체인';
+
+  @override
+  String get networkDetectionRelay => '중계';
+
+  @override
+  String get networkDetectionNode => '노드';
+
+  @override
+  String get networkDetectionLocation => '위치';
+
+  @override
+  String get networkDetectionRegion => '지역';
+
+  @override
+  String get networkDetectionCity => '도시';
+
+  @override
+  String get networkDetectionMaskIp => 'IP 마스킹';
+
+  @override
+  String get networkDetectionMaskIpDesc => '처음 두 옥텟만 표시';
+
+  @override
+  String get networkDetectionSource => '데이터 소스';
+
+  @override
+  String get networkDetectionSourceAuto => '자동';
+
+  @override
+  String get networkDetectionNoProxy => '선택된 프록시 없음';
+
+  @override
   String get outboundMode => '아웃바운드 모드';
 
   @override

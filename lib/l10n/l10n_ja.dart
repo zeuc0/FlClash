@@ -48,6 +48,48 @@ class AppLocalizationsJa extends AppLocalizations {
   String get networkSpeed => 'ネットワーク速度';
 
   @override
+  String get networkDetection => 'ネットワーク検出';
+
+  @override
+  String get networkDetectionEntry => 'エントリ';
+
+  @override
+  String get networkDetectionExit => '出口';
+
+  @override
+  String get networkDetectionChain => 'チェーン';
+
+  @override
+  String get networkDetectionRelay => '中継';
+
+  @override
+  String get networkDetectionNode => 'ノード';
+
+  @override
+  String get networkDetectionLocation => '場所';
+
+  @override
+  String get networkDetectionRegion => '地域';
+
+  @override
+  String get networkDetectionCity => '都市';
+
+  @override
+  String get networkDetectionMaskIp => 'IPをマスク';
+
+  @override
+  String get networkDetectionMaskIpDesc => '最初の2オクテットのみ表示';
+
+  @override
+  String get networkDetectionSource => 'データソース';
+
+  @override
+  String get networkDetectionSourceAuto => '自動';
+
+  @override
+  String get networkDetectionNoProxy => 'プロキシが選択されていません';
+
+  @override
   String get outboundMode => 'アウトバウンドモード';
 
   @override

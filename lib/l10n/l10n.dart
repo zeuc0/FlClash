@@ -186,6 +186,90 @@ abstract class AppLocalizations {
   /// **'Network speed'**
   String get networkSpeed;
 
+  /// No description provided for @networkDetection.
+  ///
+  /// In en, this message translates to:
+  /// **'Network Detection'**
+  String get networkDetection;
+
+  /// No description provided for @networkDetectionEntry.
+  ///
+  /// In en, this message translates to:
+  /// **'Entry'**
+  String get networkDetectionEntry;
+
+  /// No description provided for @networkDetectionExit.
+  ///
+  /// In en, this message translates to:
+  /// **'Exit'**
+  String get networkDetectionExit;
+
+  /// No description provided for @networkDetectionChain.
+  ///
+  /// In en, this message translates to:
+  /// **'Chain'**
+  String get networkDetectionChain;
+
+  /// No description provided for @networkDetectionRelay.
+  ///
+  /// In en, this message translates to:
+  /// **'Relay'**
+  String get networkDetectionRelay;
+
+  /// No description provided for @networkDetectionNode.
+  ///
+  /// In en, this message translates to:
+  /// **'Node'**
+  String get networkDetectionNode;
+
+  /// No description provided for @networkDetectionLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Location'**
+  String get networkDetectionLocation;
+
+  /// No description provided for @networkDetectionRegion.
+  ///
+  /// In en, this message translates to:
+  /// **'Region'**
+  String get networkDetectionRegion;
+
+  /// No description provided for @networkDetectionCity.
+  ///
+  /// In en, this message translates to:
+  /// **'City'**
+  String get networkDetectionCity;
+
+  /// No description provided for @networkDetectionMaskIp.
+  ///
+  /// In en, this message translates to:
+  /// **'Mask IP addresses'**
+  String get networkDetectionMaskIp;
+
+  /// No description provided for @networkDetectionMaskIpDesc.
+  ///
+  /// In en, this message translates to:
+  /// **'Show only the first two octets'**
+  String get networkDetectionMaskIpDesc;
+
+  /// No description provided for @networkDetectionSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Data source'**
+  String get networkDetectionSource;
+
+  /// No description provided for @networkDetectionSourceAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get networkDetectionSourceAuto;
+
+  /// No description provided for @networkDetectionNoProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'No proxy selected'**
+  String get networkDetectionNoProxy;
+
   /// No description provided for @outboundMode.
   ///
   /// In en, this message translates to:

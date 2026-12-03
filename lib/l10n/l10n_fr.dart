@@ -48,6 +48,48 @@ class AppLocalizationsFr extends AppLocalizations {
   String get networkSpeed => 'Débit réseau';
 
   @override
+  String get networkDetection => 'Détection réseau';
+
+  @override
+  String get networkDetectionEntry => 'Entrée';
+
+  @override
+  String get networkDetectionExit => 'Sortie';
+
+  @override
+  String get networkDetectionChain => 'Chaîne';
+
+  @override
+  String get networkDetectionRelay => 'Relais';
+
+  @override
+  String get networkDetectionNode => 'Nœud';
+
+  @override
+  String get networkDetectionLocation => 'Emplacement';
+
+  @override
+  String get networkDetectionRegion => 'Région';
+
+  @override
+  String get networkDetectionCity => 'Ville';
+
+  @override
+  String get networkDetectionMaskIp => 'Masquer les IP';
+
+  @override
+  String get networkDetectionMaskIpDesc => 'Afficher les deux premiers octets';
+
+  @override
+  String get networkDetectionSource => 'Source de données';
+
+  @override
+  String get networkDetectionSourceAuto => 'Auto';
+
+  @override
+  String get networkDetectionNoProxy => 'Aucun proxy sélectionné';
+
+  @override
   String get outboundMode => 'Mode sortant';
 
   @override

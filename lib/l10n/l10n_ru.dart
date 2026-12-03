@@ -48,6 +48,49 @@ class AppLocalizationsRu extends AppLocalizations {
   String get networkSpeed => 'Скорость сети';
 
   @override
+  String get networkDetection => 'Проверка сети';
+
+  @override
+  String get networkDetectionEntry => 'Вход';
+
+  @override
+  String get networkDetectionExit => 'Выход';
+
+  @override
+  String get networkDetectionChain => 'Цепочка';
+
+  @override
+  String get networkDetectionRelay => 'Ретранслятор';
+
+  @override
+  String get networkDetectionNode => 'Узел';
+
+  @override
+  String get networkDetectionLocation => 'Местоположение';
+
+  @override
+  String get networkDetectionRegion => 'Регион';
+
+  @override
+  String get networkDetectionCity => 'Город';
+
+  @override
+  String get networkDetectionMaskIp => 'Скрыть IP';
+
+  @override
+  String get networkDetectionMaskIpDesc =>
+      'Показывать только первые два октета';
+
+  @override
+  String get networkDetectionSource => 'Источник данных';
+
+  @override
+  String get networkDetectionSourceAuto => 'Авто';
+
+  @override
+  String get networkDetectionNoProxy => 'Прокси не выбран';
+
+  @override
   String get outboundMode => 'Режим исходящего трафика';
 
   @override
