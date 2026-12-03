@@ -284,10 +284,8 @@ Future<List<DetectionHop>> resolveChain(
 
 typedef DetectionFetch = Future<String> Function(Uri url);
 typedef DetectionLookup = Future<List<InternetAddress>> Function(String host);
-typedef DetectionConnect = Future<int> Function(
-  InternetAddress address,
-  int port,
-);
+typedef DetectionConnect =
+    Future<int> Function(InternetAddress address, int port);
 
 class NetworkDetectionRunner {
   NetworkDetectionRunner({
