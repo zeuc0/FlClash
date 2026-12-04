@@ -74,9 +74,17 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
   RouteTracker? _routeTracker;
   Timer? _leafTimer;
   String? _effectiveLeaf;
-  int _floorEpoch = -1;
-  int _floorVersion = -1;
   DateTime? _routeFloor;
+  ({int coreEpoch, Mode mode, int picks, bool proxied})? _routeIdentity;
+  ({
+    int coreEpoch,
+    int routeVersion,
+    int picks,
+    Mode mode,
+    bool proxied,
+    String? leaf,
+  })?
+  _routedLeafCache;
   _DetectionKey? _scheduledKey;
   _DetectionKey? _probedKey;
   _DetectionSnapshot? _snapshot;
@@ -120,10 +128,8 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     _scheduledKey = null;
     _probedKey = key;
     final runId = ++_runId;
-    if (key.coreEpoch != _floorEpoch || key.routeVersion != _floorVersion) {
-      _floorEpoch = key.coreEpoch;
-      _floorVersion = key.routeVersion;
-      _routeFloor = DateTime.now();
+    if (_probing) {
+      setState(() => _probing = false);
     }
     final derived = await _deriveEffectiveLeaf();
     if (!_isCurrent(runId)) return;
@@ -244,22 +250,19 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
   }
 
   /// The node the traffic actually uses: the dialed leaf of the newest
-  /// connection carrying proxied traffic, or the selected node when no
-  /// connection does. Direct mode answers DIRECT without reading anything,
-  /// and an empty selection never reaches the Core either: there is
-  /// nothing to derive from.
-  Future<String> _deriveEffectiveLeaf() async {
-    final fallback = _fallbackLeaf();
+  /// connection carrying proxied traffic, else the leaf the Core routes
+  /// the probe hosts to, else the selected node. Direct mode and a
+  /// stopped Core answer the selection without reading anything.
+  Future<String> _deriveEffectiveLeaf({bool probeRouted = true}) async {
     final mode = ref.read(patchClashConfigProvider).mode;
-    if (fallback.isEmpty ||
-        _isDirectLeaf(fallback) ||
-        mode == Mode.direct ||
-        !ref.read(isStartProvider)) {
-      return fallback;
+    if (mode == Mode.direct || !ref.read(isStartProvider)) {
+      return _fallbackLeaf();
     }
+    final fallback = _fallbackLeaf();
     final core = ref.read(coreHandlerProvider);
+    String? leaf;
     try {
-      final leaf = await core.getConnectionsWith(
+      leaf = await core.getConnectionsWith(
         (infos) => pickEffectiveLeaf(
           infos.map(
             (info) => (
@@ -272,10 +275,60 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
           since: _routeFloor,
         ),
       );
-      return leaf ?? fallback;
     } catch (_) {
-      return fallback;
+      leaf = null;
     }
+    if (leaf != null) return leaf;
+    if (probeRouted) {
+      final routed = await _probeRoutedLeaf();
+      if (routed != null) return routed;
+    }
+    return fallback;
+  }
+
+  /// The leaf the Core itself picks for the probe hosts when no
+  /// connection carries traffic: an unpinned probe routed by the rules,
+  /// whose dialed chain head is the node in use. Cached per route state
+  /// so an idle card does not probe on every run.
+  Future<String?> _probeRoutedLeaf() async {
+    final route = ref.read(routeTrackerProvider);
+    final mode = ref.read(patchClashConfigProvider).mode;
+    final cache = _routedLeafCache;
+    if (cache != null &&
+        cache.coreEpoch == route.coreEpoch &&
+        cache.routeVersion == route.routeVersion &&
+        cache.picks == route.picks &&
+        cache.mode == mode &&
+        cache.proxied == route.proxied) {
+      return cache.leaf;
+    }
+    String? leaf;
+    try {
+      final result = await ref
+          .read(coreHandlerProvider)
+          .outboundIp(
+            OutboundIpParams(
+              proxyName: '',
+              urls: landingUrls(_source),
+              timeout: outboundIpTimeoutDuration.inMilliseconds,
+            ),
+          );
+      final head = result.chains.isEmpty ? null : result.chains.first;
+      leaf = head != null && head.isNotEmpty && !_isDirectLeaf(head)
+          ? head
+          : null;
+    } catch (_) {
+      leaf = null;
+    }
+    _routedLeafCache = (
+      coreEpoch: route.coreEpoch,
+      routeVersion: route.routeVersion,
+      picks: route.picks,
+      mode: mode,
+      proxied: route.proxied,
+      leaf: leaf,
+    );
+    return leaf;
   }
 
   /// Re-derives the effective leaf on a slow tick so the card follows a
@@ -283,7 +336,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
   Future<void> _syncEffectiveLeaf() async {
     if (!mounted || _probing) return;
     if (!ref.read(isStartProvider) || !ref.read(appVisibleProvider)) return;
-    final leaf = await _deriveEffectiveLeaf();
+    final leaf = await _deriveEffectiveLeaf(probeRouted: false);
     if (!mounted) return;
     if (leaf != _effectiveLeaf) {
       setState(() => _effectiveLeaf = leaf);
@@ -473,6 +526,16 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
       proxied: route.proxied,
       isStart: isStart,
     );
+    final routeIdentity = (
+      coreEpoch: route.coreEpoch,
+      mode: mode,
+      picks: route.picks,
+      proxied: route.proxied,
+    );
+    if (_routeIdentity != null && routeIdentity != _routeIdentity) {
+      _routeFloor = DateTime.now();
+    }
+    _routeIdentity = routeIdentity;
     if (key != _probedKey && _scheduledKey != key) {
       _scheduledKey = key;
       WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_run(key)));

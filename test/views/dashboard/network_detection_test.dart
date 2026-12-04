@@ -833,4 +833,395 @@ void main() {
     expect(find.text('ip-api.com'), findsOneWidget);
     expect(find.text('127.0.0.1'), findsNothing);
   });
+
+  testWidgets('a direct node behind a direct selection still shows its data', (
+    tester,
+  ) async {
+    final core = _MockCore();
+    when(() => core.getProxyDefinition('N0')).thenAnswer(
+      (_) async => {'name': 'N0', 'type': 'trojan', 'server': '198.18.0.9'},
+    );
+    when(() => core.outboundIp(any())).thenAnswer(
+      (_) async => const OutboundIpResult(
+        url: 'http://ip-api.com/json',
+        body:
+            '{"status":"success","query":"198.18.0.9",'
+            '"country":"Singapore","countryCode":"SG",'
+            '"regionName":"Singapore","city":"Singapore",'
+            '"as":"AS3758 StarHub","org":"StarHub"}',
+        chains: ['N0'],
+        delay: 120,
+        coreEpoch: 1,
+        routeVersion: 1,
+      ),
+    );
+    stubConnections(
+      core,
+      () => [
+        liveConnection(
+          'N0',
+          // Non-routable on purpose: the probe dials the live remote
+          // address for its delay, and a routable address blackholes in
+          // sandboxed CI past the harness window.
+          '198.18.0.9',
+        ),
+      ],
+    );
+    await pumpProbingCard(
+      tester,
+      core: core,
+      selected: const {'G0': 'DIRECT'},
+      group: const Group(
+        type: GroupType.Selector,
+        name: 'G0',
+        hidden: false,
+        now: 'DIRECT',
+        all: [Proxy(name: 'N0', type: 'ss')],
+      ),
+    );
+    await tester.ensureVisible(find.byType(NetworkDetectionCard));
+    await tester.pump();
+
+    expect(inCard(find.text('Direct')), findsOneWidget);
+    expect(inCard(find.text('198.18.***.***')), findsWidgets);
+    expect(inCard(find.text('Direct outbound — no node chain')), findsNothing);
+
+    await tester.tap(find.text('Exit'));
+    await tester.pump();
+    expect(inCard(find.text('198.18.***.***')), findsOneWidget);
+    expect(find.text('120ms'), findsOneWidget);
+  });
+
+  testWidgets('an idle direct selection follows the node the rules route to', (
+    tester,
+  ) async {
+    final core = _MockCore();
+    when(() => core.getProxyDefinition('N0')).thenAnswer(
+      (_) async => {'name': 'N0', 'type': 'trojan', 'server': '198.18.0.9'},
+    );
+    when(() => core.outboundIp(any())).thenAnswer(
+      (_) async => const OutboundIpResult(
+        url: 'http://ip-api.com/json',
+        body:
+            '{"status":"success","query":"198.18.0.9",'
+            '"country":"Singapore","countryCode":"SG",'
+            '"regionName":"Singapore","city":"Singapore",'
+            '"as":"AS3758 StarHub","org":"StarHub"}',
+        chains: ['N0'],
+        delay: 120,
+        coreEpoch: 1,
+        routeVersion: 1,
+      ),
+    );
+    stubNoLiveConnections(core);
+    await pumpProbingCard(
+      tester,
+      core: core,
+      selected: const {'G0': 'DIRECT'},
+      group: const Group(
+        type: GroupType.Selector,
+        name: 'G0',
+        hidden: false,
+        now: 'DIRECT',
+        all: [Proxy(name: 'N0', type: 'ss')],
+      ),
+    );
+    await tester.ensureVisible(find.byType(NetworkDetectionCard));
+    await tester.pump();
+
+    expect(inCard(find.text('Direct')), findsOneWidget);
+    expect(inCard(find.text('198.18.***.***')), findsWidgets);
+    expect(inCard(find.text('Direct outbound — no node chain')), findsNothing);
+  });
+
+  testWidgets('an idle stale selection follows the node the rules route to', (
+    tester,
+  ) async {
+    final core = _MockCore();
+    const definitions = {
+      'N0': {'name': 'N0', 'type': 'trojan', 'server': '127.0.0.1'},
+      'N1': {'name': 'N1', 'type': 'trojan', 'server': '127.0.0.1'},
+    };
+    when(() => core.getProxyDefinition(any())).thenAnswer(
+      (invocation) async =>
+          definitions[invocation.positionalArguments.single as String],
+    );
+    when(() => core.outboundIp(any())).thenAnswer((invocation) async {
+      final params = invocation.positionalArguments.single as OutboundIpParams;
+      final query = params.proxyName == 'N1' ? '2.2.2.2' : '1.1.1.1';
+      final chains = params.proxyName.isEmpty
+          ? const ['N1']
+          : [params.proxyName];
+      return OutboundIpResult(
+        url: 'http://ip-api.com/json',
+        body:
+            '{"status":"success","query":"$query",'
+            '"country":"United States","countryCode":"US",'
+            '"regionName":"California","city":"Los Angeles",'
+            '"as":"AS1234 Example","org":"Example"}',
+        chains: chains,
+        delay: 120,
+        coreEpoch: 1,
+        routeVersion: 1,
+      );
+    });
+    stubNoLiveConnections(core);
+    await pumpProbingCard(
+      tester,
+      core: core,
+      selected: const {'G0': 'N0'},
+      group: const Group(
+        type: GroupType.Selector,
+        name: 'G0',
+        hidden: false,
+        all: [
+          Proxy(name: 'N0', type: 'ss'),
+          Proxy(name: 'N1', type: 'ss'),
+        ],
+      ),
+    );
+    await tester.ensureVisible(find.byType(NetworkDetectionCard));
+    await tester.pump();
+
+    expect(inCard(find.textContaining('N1')), findsOneWidget);
+    expect(inCard(find.text('2.2.***.***')), findsOneWidget);
+    expect(inCard(find.textContaining('N0')), findsNothing);
+    expect(inCard(find.text('1.1.***.***')), findsNothing);
+  });
+
+  testWidgets('a routed probe that answers direct keeps the empty state', (
+    tester,
+  ) async {
+    final core = _MockCore();
+    when(() => core.outboundIp(any())).thenAnswer(
+      (_) async => const OutboundIpResult(
+        url: 'http://ip-api.com/json',
+        body:
+            '{"status":"success","query":"1.1.1.1",'
+            '"country":"United States","countryCode":"US",'
+            '"regionName":"California","city":"Los Angeles",'
+            '"as":"AS1234 Example","org":"Example"}',
+        chains: ['DIRECT'],
+        delay: 120,
+        coreEpoch: 1,
+        routeVersion: 1,
+      ),
+    );
+    stubNoLiveConnections(core);
+    await pumpProbingCard(
+      tester,
+      core: core,
+      selected: const {'G0': 'DIRECT'},
+      group: const Group(
+        type: GroupType.Selector,
+        name: 'G0',
+        hidden: false,
+        now: 'DIRECT',
+        all: [Proxy(name: 'N0', type: 'ss')],
+      ),
+    );
+    await tester.ensureVisible(find.byType(NetworkDetectionCard));
+    await tester.pump();
+
+    expect(
+      inCard(find.text('Direct outbound — no node chain')),
+      findsOneWidget,
+    );
+    verifyNever(() => core.getProxyDefinition(any()));
+    verify(
+      () => core.outboundIp(
+        any(
+          that: isA<OutboundIpParams>().having(
+            (params) => params.proxyName,
+            'proxyName',
+            '',
+          ),
+        ),
+      ),
+    ).called(1);
+  });
+
+  testWidgets('a pre-switch connection stops winning after a pick change', (
+    tester,
+  ) async {
+    final core = _MockCore();
+    const definitions = {
+      'N0': {'name': 'N0', 'type': 'trojan', 'server': '127.0.0.1'},
+      'N1': {'name': 'N1', 'type': 'trojan', 'server': '127.0.0.1'},
+    };
+    when(() => core.getProxyDefinition(any())).thenAnswer(
+      (invocation) async =>
+          definitions[invocation.positionalArguments.single as String],
+    );
+    when(() => core.outboundIp(any())).thenAnswer((invocation) async {
+      final params = invocation.positionalArguments.single as OutboundIpParams;
+      final query = params.proxyName == 'N1' ? '2.2.2.2' : '1.1.1.1';
+      final chains = params.proxyName.isEmpty
+          ? const ['N1']
+          : [params.proxyName];
+      return OutboundIpResult(
+        url: 'http://ip-api.com/json',
+        body:
+            '{"status":"success","query":"$query",'
+            '"country":"United States","countryCode":"US",'
+            '"regionName":"California","city":"Los Angeles",'
+            '"as":"AS1234 Example","org":"Example"}',
+        chains: chains,
+        delay: 120,
+        coreEpoch: 1,
+        routeVersion: 1,
+      );
+    });
+    stubConnections(
+      core,
+      () => [
+        TrackerInfo(
+          id: 'c-old',
+          start: DateTime.now().subtract(const Duration(hours: 1)),
+          metadata: const Metadata(
+            network: 'tcp',
+            remoteDestination: '198.18.0.9',
+          ),
+          chains: const ['N0'],
+          rule: 'MATCH',
+          rulePayload: '',
+        ),
+      ],
+    );
+    await pumpProbingCard(
+      tester,
+      core: core,
+      selected: const {'G0': 'N0'},
+      group: const Group(
+        type: GroupType.Selector,
+        name: 'G0',
+        hidden: false,
+        all: [
+          Proxy(name: 'N0', type: 'ss'),
+          Proxy(name: 'N1', type: 'ss'),
+        ],
+      ),
+    );
+    await tester.ensureVisible(find.byType(NetworkDetectionCard));
+    await tester.pump();
+
+    expect(inCard(find.textContaining('N0')), findsOneWidget);
+    expect(inCard(find.text('1.1.***.***')), findsOneWidget);
+
+    await tester.runAsync(() async {
+      container.updateOverrides([
+        profilesProvider.overrideWith(TestProfiles.new),
+        coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+        isStartProvider.overrideWithValue(true),
+        selectedMapProvider.overrideWithValue(const {'G0': 'N1'}),
+        routeTrackerProvider.overrideWithBuild(
+          (_, _) => const RouteState(
+            coreEpoch: 1,
+            routeVersion: 1,
+            hostEpoch: 1,
+            proxied: true,
+            synced: true,
+            live: true,
+            picks: 1,
+          ),
+        ),
+      ]);
+      await tester.pump();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await tester.pump();
+    });
+    await tester.pump();
+
+    expect(inCard(find.textContaining('N1')), findsOneWidget);
+    expect(inCard(find.text('2.2.***.***')), findsOneWidget);
+    expect(inCard(find.textContaining('N0')), findsNothing);
+    expect(inCard(find.text('1.1.***.***')), findsNothing);
+  });
+
+  testWidgets('a switch that resets connections follows the new node', (
+    tester,
+  ) async {
+    final core = _MockCore();
+    const definitions = {
+      'N0': {'name': 'N0', 'type': 'trojan', 'server': '127.0.0.1'},
+      'N1': {'name': 'N1', 'type': 'trojan', 'server': '127.0.0.1'},
+    };
+    when(() => core.getProxyDefinition(any())).thenAnswer(
+      (invocation) async =>
+          definitions[invocation.positionalArguments.single as String],
+    );
+    when(() => core.outboundIp(any())).thenAnswer((invocation) async {
+      final params = invocation.positionalArguments.single as OutboundIpParams;
+      final query = params.proxyName == 'N1' ? '2.2.2.2' : '1.1.1.1';
+      final chains = params.proxyName.isEmpty
+          ? const ['N1']
+          : [params.proxyName];
+      return OutboundIpResult(
+        url: 'http://ip-api.com/json',
+        body:
+            '{"status":"success","query":"$query",'
+            '"country":"United States","countryCode":"US",'
+            '"regionName":"California","city":"Los Angeles",'
+            '"as":"AS1234 Example","org":"Example"}',
+        chains: chains,
+        delay: 120,
+        coreEpoch: 1,
+        routeVersion: 1,
+      );
+    });
+    var connections = [liveConnection('N0', '198.18.0.9')];
+    stubConnections(core, () => connections);
+    await pumpProbingCard(
+      tester,
+      core: core,
+      selected: const {'G0': 'N0'},
+      group: const Group(
+        type: GroupType.Selector,
+        name: 'G0',
+        hidden: false,
+        all: [
+          Proxy(name: 'N0', type: 'ss'),
+          Proxy(name: 'N1', type: 'ss'),
+        ],
+      ),
+    );
+    await tester.ensureVisible(find.byType(NetworkDetectionCard));
+    await tester.pump();
+
+    expect(inCard(find.textContaining('N0')), findsOneWidget);
+    expect(inCard(find.text('1.1.***.***')), findsOneWidget);
+
+    await tester.runAsync(() async {
+      connections = [];
+      // The switch happens in another group: the fallback group's
+      // selection still names the old node, only the pick counter
+      // moves, and the reset connections leave the list empty.
+      container.updateOverrides([
+        profilesProvider.overrideWith(TestProfiles.new),
+        coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+        isStartProvider.overrideWithValue(true),
+        selectedMapProvider.overrideWithValue(const {'G0': 'N0'}),
+        routeTrackerProvider.overrideWithBuild(
+          (_, _) => const RouteState(
+            coreEpoch: 1,
+            routeVersion: 1,
+            hostEpoch: 1,
+            proxied: true,
+            synced: true,
+            live: true,
+            picks: 1,
+          ),
+        ),
+      ]);
+      await tester.pump();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await tester.pump();
+    });
+    await tester.pump();
+
+    expect(inCard(find.textContaining('N1')), findsOneWidget);
+    expect(inCard(find.text('2.2.***.***')), findsOneWidget);
+    expect(inCard(find.textContaining('N0')), findsNothing);
+    expect(inCard(find.text('1.1.***.***')), findsNothing);
+  });
 }
