@@ -93,6 +93,9 @@ class AppLocalizationsJa extends AppLocalizations {
   String get networkDetectionDirect => '直接接続のため、ノードチェーンはありません';
 
   @override
+  String get networkDetectionUnconfirmed => '未確認';
+
+  @override
   String get outboundMode => 'アウトバウンドモード';
 
   @override

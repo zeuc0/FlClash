@@ -93,6 +93,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get networkDetectionDirect => '当前为直连出站，无节点链路';
 
   @override
+  String get networkDetectionUnconfirmed => '未确认';
+
+  @override
   String get outboundMode => '出站模式';
 
   @override

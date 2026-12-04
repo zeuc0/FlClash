@@ -62,6 +62,7 @@ class DetectionEntry {
     this.ip,
     this.delayMs,
     this.geo,
+    this.unconfirmed = false,
   });
 
   final String name;
@@ -71,6 +72,7 @@ class DetectionEntry {
   final String? ip;
   final int? delayMs;
   final DetectionGeo? geo;
+  final bool unconfirmed;
 }
 
 String? _string(Map<String, dynamic> json, String key) {
@@ -313,13 +315,16 @@ bool sameIp(String? a, String? b) {
 bool validateLandingChains(List<String> chains, String leaf) =>
     chains.isNotEmpty && chains.first == leaf;
 
-bool acceptLanding({
-  required bool isRelay,
-  required String? entryIp,
-  required String? landingIp,
-}) {
-  if (entryIp == null || landingIp == null) return true;
-  return sameIp(entryIp, landingIp) == !isRelay;
+/// Directness is measured from the dialed entry and the observed landing, never from the config.
+enum DetectionPath { direct, relay, unconfirmed }
+
+DetectionPath detectionPath(String? entryIp, String? landingIp) {
+  if (entryIp == null || landingIp == null) {
+    return DetectionPath.unconfirmed;
+  }
+  return sameIp(entryIp, landingIp)
+      ? DetectionPath.direct
+      : DetectionPath.relay;
 }
 
 typedef LiveEntryRecord = ({
@@ -406,15 +411,19 @@ class NetworkDetectionRunner {
 
   Future<DetectionEntry> probeEntry(DetectionHop hop, {String? liveIp}) async {
     final server = hop.server;
-    final resolved = await _resolveEntryAddress(server);
-    final delayMs = await _probeDelay(server, resolved, hop.port);
+    final liveAddress = liveIp == null
+        ? null
+        : InternetAddress.tryParse(liveIp);
+    final target = liveAddress ?? await _resolveEntryAddress(server);
+    final delayMs = await _probeDelay(target, hop.port);
     return DetectionEntry(
       name: hop.name,
       type: hop.type,
       server: server,
       port: hop.port,
-      ip: liveIp ?? resolved?.address,
+      ip: liveAddress?.address ?? target?.address,
       delayMs: delayMs,
+      unconfirmed: liveIp == null,
     );
   }
 
@@ -449,17 +458,10 @@ class NetworkDetectionRunner {
     return null;
   }
 
-  Future<int?> _probeDelay(
-    String? server,
-    InternetAddress? resolved,
-    int? port,
-  ) async {
-    if (server == null || port == null) return null;
+  Future<int?> _probeDelay(InternetAddress? address, int? port) async {
+    if (address == null || port == null) return null;
     try {
-      if (resolved != null) return await _connect(resolved, port);
-      final addresses = await _lookup(server);
-      if (addresses.isEmpty) return null;
-      return await _connect(addresses.first, port);
+      return await _connect(address, port);
     } catch (_) {
       return null;
     }

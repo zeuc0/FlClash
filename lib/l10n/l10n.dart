@@ -276,6 +276,12 @@ abstract class AppLocalizations {
   /// **'Direct outbound — no node chain'**
   String get networkDetectionDirect;
 
+  /// No description provided for @networkDetectionUnconfirmed.
+  ///
+  /// In en, this message translates to:
+  /// **'Unconfirmed'**
+  String get networkDetectionUnconfirmed;
+
   /// No description provided for @outboundMode.
   ///
   /// In en, this message translates to:

@@ -49,7 +49,7 @@ class _DetectionSnapshot {
   final int routeVersion;
   final int hostEpoch;
 
-  bool get isRelay => hops.length > 1;
+  DetectionPath get path => detectionPath(entry.ip, landing?.ip);
 }
 
 class NetworkDetectionCard extends ConsumerStatefulWidget {
@@ -141,12 +141,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     final landing = await _probeLanding(key);
     if (!_isCurrent(runId)) return;
     DetectionGeo? landingGeo;
-    if (validateLandingChains(landing.chains, leafName) &&
-        acceptLanding(
-          isRelay: hops.length > 1,
-          entryIp: entry.ip,
-          landingIp: landing.geo?.ip,
-        )) {
+    if (validateLandingChains(landing.chains, leafName)) {
       landingGeo = landing.geo;
     }
     if (landingGeo != null &&
@@ -160,6 +155,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
         ip: entry.ip,
         delayMs: entry.delayMs,
         geo: landingGeo,
+        unconfirmed: entry.unconfirmed,
       );
     } else {
       final geo = await _runner.probeEntryGeo(entry.ip, key.source);
@@ -172,6 +168,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
         ip: entry.ip,
         delayMs: entry.delayMs,
         geo: geo,
+        unconfirmed: entry.unconfirmed,
       );
     }
     setState(() {
@@ -334,10 +331,13 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
             leading: [
               if (snapshot != null)
                 DashboardChip(
-                  label: snapshot.isRelay
-                      ? localizations.networkDetectionRelay
-                      : localizations.direct,
-                  tone: snapshot.isRelay
+                  label: switch (snapshot.path) {
+                    DetectionPath.relay => localizations.networkDetectionRelay,
+                    DetectionPath.direct => localizations.direct,
+                    DetectionPath.unconfirmed =>
+                      localizations.networkDetectionUnconfirmed,
+                  },
+                  tone: snapshot.path == DetectionPath.relay
                       ? DashboardChipTone.ok
                       : DashboardChipTone.idle,
                 ),
@@ -498,6 +498,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
       geo?.country ?? geo?.countryCode,
       geo?.city,
       geo?.org,
+      if (entry.unconfirmed) localizations.networkDetectionUnconfirmed,
     ].whereType<String>().where((part) => part.isNotEmpty).join(' · ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -605,11 +606,15 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     final entry = snapshot.entry;
     final server = entry.server;
     final ip = entry.ip;
-    final serverValue = [
+    var serverValue = [
       if (server != null)
         '$server${entry.port != null ? ':${entry.port}' : ''}',
       if (ip != null && ip != server) '(${maskIp(ip, masked: _maskIp)})',
     ].join(' ');
+    if (entry.unconfirmed) {
+      final marker = localizations.networkDetectionUnconfirmed;
+      serverValue = serverValue.isEmpty ? marker : '$serverValue · $marker';
+    }
     final location = [
       entry.geo?.country ?? entry.geo?.countryCode,
       entry.geo?.city,

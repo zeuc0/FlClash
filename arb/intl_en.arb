@@ -27,6 +27,7 @@
   "networkDetectionSourceAuto": "Auto",
   "networkDetectionNoProxy": "No proxy selected",
   "networkDetectionDirect": "Direct outbound — no node chain",
+  "networkDetectionUnconfirmed": "Unconfirmed",
   "outboundMode": "Outbound mode",
   "serviceStatus": "Service status",
   "serviceRestricted": "Access restricted",

@@ -224,6 +224,7 @@ void main() {
     expect(entry.ip, '59.38.1.2');
     expect(entry.delayMs, 18);
     expect(entry.geo, isNull);
+    expect(entry.unconfirmed, isTrue);
     expect(dialed.length, 1);
     expect(dialed.single.$1.address, '59.38.1.2');
     expect(dialed.single.$2, 20002);
@@ -235,9 +236,13 @@ void main() {
 
   test('probeEntry leaves the address unknown on Fake-IP-only dns', () async {
     final requested = <Uri>[];
+    final dialed = <(InternetAddress, int)>[];
     final runner = NetworkDetectionRunner(
       lookup: (host) async => [InternetAddress('198.18.0.5')],
-      connect: (address, port) async => throw const SocketException('no route'),
+      connect: (address, port) async {
+        dialed.add((address, port));
+        throw const SocketException('no route');
+      },
       fetch: (url) async {
         requested.add(url);
         return '{"status":"success","query":"59.38.9.9","country":"China",'
@@ -254,6 +259,8 @@ void main() {
     expect(entry.ip, isNull);
     expect(entry.delayMs, isNull);
     expect(entry.geo, isNull);
+    expect(entry.unconfirmed, isTrue);
+    expect(dialed, isEmpty);
     expect(requested, isEmpty);
     expect(
       await runner.probeEntryGeo(entry.ip, DetectionGeoSource.auto),
@@ -262,9 +269,13 @@ void main() {
   });
 
   test('a live dialed address wins over a fresh resolution', () async {
+    final dialed = <(InternetAddress, int)>[];
     final runner = NetworkDetectionRunner(
       lookup: (host) async => [InternetAddress('59.38.1.2')],
-      connect: (address, port) async => 18,
+      connect: (address, port) async {
+        dialed.add((address, port));
+        return 18;
+      },
       fetch: (url) async => throw HttpException('down', uri: url),
     );
     final entry = await runner.probeEntry(
@@ -277,6 +288,9 @@ void main() {
     );
     expect(entry.ip, '203.0.113.7');
     expect(entry.delayMs, 18);
+    expect(entry.unconfirmed, isFalse);
+    expect(dialed.single.$1.address, '203.0.113.7');
+    expect(dialed.single.$2, 20002);
   });
 
   test('probeEntry handles literal servers and failures', () async {
@@ -296,10 +310,12 @@ void main() {
     expect(literal.ip, '192.168.1.10');
     expect(literal.delayMs, 22);
     expect(literal.geo, isNull);
+    expect(literal.unconfirmed, isTrue);
     final noServer = await runner.probeEntry(const DetectionHop(name: 'bare'));
     expect(noServer.ip, isNull);
     expect(noServer.delayMs, isNull);
     expect(noServer.geo, isNull);
+    expect(noServer.unconfirmed, isTrue);
     expect(
       await runner.probeEntryGeo('59.38.1.2', DetectionGeoSource.ipSb),
       isNull,
@@ -327,34 +343,28 @@ void main() {
     });
   });
 
-  group('acceptLanding', () {
-    test('one hop leaves through the address it entered on', () {
+  group('detectionPath', () {
+    test('the same address on both ends is a direct hop', () {
+      expect(detectionPath('1.2.3.4', '1.2.3.4'), DetectionPath.direct);
       expect(
-        acceptLanding(isRelay: false, entryIp: '1.2.3.4', landingIp: '1.2.3.4'),
-        isTrue,
+        detectionPath('2607:8700:0:0:0:0:0:1', '2607:8700::1'),
+        DetectionPath.direct,
       );
-      expect(
-        acceptLanding(isRelay: false, entryIp: '1.2.3.4', landingIp: '5.6.7.8'),
-        isFalse,
-      );
+      expect(detectionPath('::ffff:1.2.3.4', '1.2.3.4'), DetectionPath.direct);
     });
 
-    test('a relay leaves through another address', () {
+    test('one node leaving through another address is a relay', () {
       expect(
-        acceptLanding(isRelay: true, entryIp: '1.2.3.4', landingIp: '5.6.7.8'),
-        isTrue,
+        detectionPath('27.44.127.109', '103.151.172.36'),
+        DetectionPath.relay,
       );
-      expect(
-        acceptLanding(isRelay: true, entryIp: '1.2.3.4', landingIp: '1.2.3.4'),
-        isFalse,
-      );
+      expect(detectionPath('1.2.3.4', '5.6.7.8'), DetectionPath.relay);
     });
 
-    test('an unknown entry address leaves the chain check standing', () {
-      expect(
-        acceptLanding(isRelay: false, entryIp: null, landingIp: '1.2.3.4'),
-        isTrue,
-      );
+    test('a missing address claims neither', () {
+      expect(detectionPath(null, '1.2.3.4'), DetectionPath.unconfirmed);
+      expect(detectionPath('1.2.3.4', null), DetectionPath.unconfirmed);
+      expect(detectionPath(null, null), DetectionPath.unconfirmed);
     });
   });
 

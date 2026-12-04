@@ -27,6 +27,7 @@
   "networkDetectionSourceAuto": "自动",
   "networkDetectionNoProxy": "未选择节点",
   "networkDetectionDirect": "当前为直连出站，无节点链路",
+  "networkDetectionUnconfirmed": "未确认",
   "outboundMode": "出站模式",
   "serviceStatus": "服务状态",
   "serviceRestricted": "访问受限",

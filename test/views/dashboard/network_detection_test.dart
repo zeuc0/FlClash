@@ -226,7 +226,7 @@ void main() {
     });
   }
 
-  testWidgets('a single-hop probe returning a foreign address is discarded', (
+  testWidgets('a single node relaying abroad shows Relay and its landing', (
     tester,
   ) async {
     final core = _MockCore();
@@ -257,17 +257,95 @@ void main() {
     await tester.ensureVisible(find.byType(NetworkDetectionCard));
     await tester.pump();
 
-    expect(inCard(find.text('Direct')), findsOneWidget);
-    expect(find.text('1.2.***.***'), findsNothing);
-    expect(inCard(find.text('—')), findsOneWidget);
-    expect(inCard(find.text('Check failed')), findsOneWidget);
+    expect(inCard(find.text('Relay')), findsOneWidget);
+    expect(inCard(find.text('127.0.***.***')), findsOneWidget);
+    expect(inCard(find.text('1.2.***.***')), findsOneWidget);
+    expect(inCard(find.text('Check failed')), findsNothing);
+    expect(inCard(find.textContaining('Unconfirmed')), findsOneWidget);
 
     await tester.tap(find.text('Exit'));
     await tester.pump();
     expect(find.text('Region'), findsOneWidget);
-    expect(inCard(find.text('—')), findsWidgets);
-    expect(find.text('1.2.***.***'), findsNothing);
-    expect(find.text('120ms'), findsNothing);
+    expect(inCard(find.text('1.2.***.***')), findsOneWidget);
+    expect(find.text('120ms'), findsOneWidget);
+  });
+
+  testWidgets(
+    'a single node entering and leaving on one address shows Direct',
+    (tester) async {
+      final core = _MockCore();
+      when(() => core.getProxyDefinition('N0')).thenAnswer(
+        (_) async => {
+          'name': 'N0',
+          'type': 'trojan',
+          'server': '1.2.3.4',
+          'port': 443,
+        },
+      );
+      when(() => core.outboundIp(any())).thenAnswer(
+        (_) async => const OutboundIpResult(
+          url: 'http://ip-api.com/json',
+          body:
+              '{"status":"success","query":"1.2.3.4",'
+              '"country":"United States","countryCode":"US",'
+              '"regionName":"California","city":"Los Angeles",'
+              '"as":"AS1234 Example","org":"Example"}',
+          chains: ['N0'],
+          delay: 120,
+          coreEpoch: 1,
+          routeVersion: 1,
+        ),
+      );
+      stubNoLiveConnections(core);
+      await pumpProbingCard(tester, core: core, selected: const {'G0': 'N0'});
+      await tester.ensureVisible(find.byType(NetworkDetectionCard));
+      await tester.pump();
+
+      expect(inCard(find.text('Direct')), findsOneWidget);
+      expect(inCard(find.text('1.2.***.***')), findsWidgets);
+
+      await tester.tap(find.text('Exit'));
+      await tester.pump();
+      expect(inCard(find.text('1.2.***.***')), findsOneWidget);
+      expect(find.text('120ms'), findsOneWidget);
+    },
+  );
+
+  testWidgets('a landing probe that missed the leaf leaves no badge claim', (
+    tester,
+  ) async {
+    final core = _MockCore();
+    when(() => core.getProxyDefinition('N0')).thenAnswer(
+      (_) async => {
+        'name': 'N0',
+        'type': 'trojan',
+        'server': '127.0.0.1',
+        'port': 443,
+      },
+    );
+    when(() => core.outboundIp(any())).thenAnswer(
+      (_) async => const OutboundIpResult(
+        url: 'http://ip-api.com/json',
+        body:
+            '{"status":"success","query":"1.2.3.4",'
+            '"country":"United States","countryCode":"US",'
+            '"regionName":"California","city":"Los Angeles",'
+            '"as":"AS1234 Example","org":"Example"}',
+        chains: ['DIRECT'],
+        delay: 120,
+        coreEpoch: 1,
+        routeVersion: 1,
+      ),
+    );
+    stubNoLiveConnections(core);
+    await pumpProbingCard(tester, core: core, selected: const {'G0': 'N0'});
+    await tester.ensureVisible(find.byType(NetworkDetectionCard));
+    await tester.pump();
+
+    expect(inCard(find.text('Unconfirmed')), findsOneWidget);
+    expect(inCard(find.text('—')), findsOneWidget);
+    expect(inCard(find.text('Check failed')), findsOneWidget);
+    expect(inCard(find.text('1.2.***.***')), findsNothing);
   });
 
   testWidgets('a relay chain renders entry, relay and landing in order', (

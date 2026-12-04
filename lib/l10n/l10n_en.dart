@@ -93,6 +93,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get networkDetectionDirect => 'Direct outbound — no node chain';
 
   @override
+  String get networkDetectionUnconfirmed => 'Unconfirmed';
+
+  @override
   String get outboundMode => 'Outbound mode';
 
   @override

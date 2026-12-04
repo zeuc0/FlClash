@@ -93,6 +93,9 @@ class AppLocalizationsKo extends AppLocalizations {
   String get networkDetectionDirect => '직접 아웃바운드 — 노드 체인 없음';
 
   @override
+  String get networkDetectionUnconfirmed => '확인되지 않음';
+
+  @override
   String get outboundMode => '아웃바운드 모드';
 
   @override

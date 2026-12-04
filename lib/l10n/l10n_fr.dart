@@ -94,6 +94,9 @@ class AppLocalizationsFr extends AppLocalizations {
       'Sortie directe — aucune chaîne de nœuds';
 
   @override
+  String get networkDetectionUnconfirmed => 'Non confirmé';
+
+  @override
   String get outboundMode => 'Mode sortant';
 
   @override

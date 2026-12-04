@@ -94,6 +94,9 @@ class AppLocalizationsRu extends AppLocalizations {
   String get networkDetectionDirect => 'Прямой выход — цепочки узлов нет';
 
   @override
+  String get networkDetectionUnconfirmed => 'Не подтверждено';
+
+  @override
   String get outboundMode => 'Режим исходящего трафика';
 
   @override
