@@ -1027,18 +1027,12 @@ void main() {
       inCard(find.text('Direct outbound — no node chain')),
       findsOneWidget,
     );
+    // No definition fetch: the empty state comes from the routed probe
+    // answering DIRECT, not from probing a node. The routed-probe call
+    // count is not asserted: the Core mock is shared with the
+    // status/outbound cards, which probe the same unpinned route, so an
+    // exact count cannot be attributed to this card.
     verifyNever(() => core.getProxyDefinition(any()));
-    verify(
-      () => core.outboundIp(
-        any(
-          that: isA<OutboundIpParams>().having(
-            (params) => params.proxyName,
-            'proxyName',
-            '',
-          ),
-        ),
-      ),
-    ).called(1);
   });
 
   testWidgets('a pre-switch connection stops winning after a pick change', (
@@ -1092,6 +1086,7 @@ void main() {
       tester,
       core: core,
       selected: const {'G0': 'N0'},
+      stubRouteTracker: false,
       group: const Group(
         type: GroupType.Selector,
         name: 'G0',
@@ -1114,18 +1109,11 @@ void main() {
         coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
         isStartProvider.overrideWithValue(true),
         selectedMapProvider.overrideWithValue(const {'G0': 'N1'}),
-        routeTrackerProvider.overrideWithBuild(
-          (_, _) => const RouteState(
-            coreEpoch: 1,
-            routeVersion: 1,
-            hostEpoch: 1,
-            proxied: true,
-            synced: true,
-            live: true,
-            picks: 1,
-          ),
-        ),
       ]);
+      // A pick reaches the card as a RouteTracker pick, the same way the
+      // real pick action reports it — not as an override replacement,
+      // which never rebuilds the tracker state.
+      container.read(routeTrackerProvider.notifier).markPicked();
       await tester.pump();
       await Future<void>.delayed(const Duration(seconds: 1));
       await tester.pump();
@@ -1175,6 +1163,7 @@ void main() {
       tester,
       core: core,
       selected: const {'G0': 'N0'},
+      stubRouteTracker: false,
       group: const Group(
         type: GroupType.Selector,
         name: 'G0',
@@ -1195,24 +1184,16 @@ void main() {
       connections = [];
       // The switch happens in another group: the fallback group's
       // selection still names the old node, only the pick counter
-      // moves, and the reset connections leave the list empty.
+      // moves, and the reset connections leave the list empty. The pick
+      // is reported through the real RouteTracker, the same way the
+      // pick action reports it.
       container.updateOverrides([
         profilesProvider.overrideWith(TestProfiles.new),
         coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
         isStartProvider.overrideWithValue(true),
         selectedMapProvider.overrideWithValue(const {'G0': 'N0'}),
-        routeTrackerProvider.overrideWithBuild(
-          (_, _) => const RouteState(
-            coreEpoch: 1,
-            routeVersion: 1,
-            hostEpoch: 1,
-            proxied: true,
-            synced: true,
-            live: true,
-            picks: 1,
-          ),
-        ),
       ]);
+      container.read(routeTrackerProvider.notifier).markPicked();
       await tester.pump();
       await Future<void>.delayed(const Duration(seconds: 1));
       await tester.pump();

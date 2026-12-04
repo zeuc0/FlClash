@@ -251,14 +251,17 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
 
   /// The node the traffic actually uses: the dialed leaf of the newest
   /// connection carrying proxied traffic, else the leaf the Core routes
-  /// the probe hosts to, else the selected node. Direct mode and a
-  /// stopped Core answer the selection without reading anything.
+  /// the probe hosts to, else the selected node. Direct mode, a
+  /// stopped Core, and an empty selection answer the selection without
+  /// reading anything: with no Core or no selection there is nothing
+  /// to derive from, and a Core call would wait on a transport that
+  /// never answers.
   Future<String> _deriveEffectiveLeaf({bool probeRouted = true}) async {
     final mode = ref.read(patchClashConfigProvider).mode;
-    if (mode == Mode.direct || !ref.read(isStartProvider)) {
-      return _fallbackLeaf();
-    }
     final fallback = _fallbackLeaf();
+    if (fallback.isEmpty || mode == Mode.direct || !ref.read(isStartProvider)) {
+      return fallback;
+    }
     final core = ref.read(coreHandlerProvider);
     String? leaf;
     try {
