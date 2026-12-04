@@ -508,7 +508,18 @@ void main() {
           routeVersion: 1,
         ),
       );
-      stubConnections(core, () => [liveConnection('N1', '203.0.113.9')]);
+      stubConnections(
+        core,
+        () => [
+          liveConnection(
+            'N1',
+            // Non-routable on purpose: the probe dials the live remote
+            // address for its delay, and a routable address blackholes in
+            // sandboxed CI past the harness window.
+            '198.18.0.9',
+          ),
+        ],
+      );
       await pumpProbingCard(
         tester,
         core: core,
@@ -649,7 +660,16 @@ void main() {
         routeVersion: 1,
       );
     });
-    stubConnections(core, () => [liveConnection(leaf, '203.0.113.9')]);
+    stubConnections(
+      core,
+      () => [
+        liveConnection(
+          leaf,
+          // Non-routable on purpose: see the stale-selection test.
+          '198.18.0.9',
+        ),
+      ],
+    );
     await pumpProbingCard(
       tester,
       core: core,
