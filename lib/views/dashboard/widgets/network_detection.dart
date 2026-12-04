@@ -19,6 +19,9 @@ enum _DetectionTab { exit, entry, chain }
 
 typedef _DetectionKey = ({
   String leaf,
+  String fallbackLeaf,
+  Mode mode,
+  int picks,
   DetectionGeoSource source,
   int refreshTick,
   int coreEpoch,
@@ -69,6 +72,11 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
   var _refreshTick = 0;
   var _runId = 0;
   RouteTracker? _routeTracker;
+  Timer? _leafTimer;
+  String? _effectiveLeaf;
+  int _floorEpoch = -1;
+  int _floorVersion = -1;
+  DateTime? _routeFloor;
   _DetectionKey? _scheduledKey;
   _DetectionKey? _probedKey;
   _DetectionSnapshot? _snapshot;
@@ -79,11 +87,16 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     _routeTracker = ref.read(routeTrackerProvider.notifier);
     _routeTracker?.attach();
     unawaited(_loadSettings());
+    _leafTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => unawaited(_syncEffectiveLeaf()),
+    );
   }
 
   @override
   void dispose() {
     _runId++;
+    _leafTimer?.cancel();
     _routeTracker?.detach();
     super.dispose();
   }
@@ -107,6 +120,17 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     _scheduledKey = null;
     _probedKey = key;
     final runId = ++_runId;
+    if (key.coreEpoch != _floorEpoch || key.routeVersion != _floorVersion) {
+      _floorEpoch = key.coreEpoch;
+      _floorVersion = key.routeVersion;
+      _routeFloor = DateTime.now();
+    }
+    final derived = await _deriveEffectiveLeaf();
+    if (!_isCurrent(runId)) return;
+    if (derived != key.leaf) {
+      setState(() => _effectiveLeaf = derived);
+      return;
+    }
     final leafName = key.leaf;
     if (leafName.isEmpty || _isDirectLeaf(leafName)) {
       setState(() {
@@ -188,6 +212,83 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
 
   bool _isDirectLeaf(String leaf) =>
       leaf == RuleTarget.DIRECT.value || leaf == RuleTarget.REJECT.value;
+
+  /// The group whose selection the card falls back to when no connection
+  /// carries traffic: the GLOBAL group in global mode, else the profile's
+  /// current group, else the first group.
+  String? _fallbackGroupName(
+    Mode mode,
+    List<Group> groups,
+    String? currentGroupName,
+  ) {
+    if (mode == Mode.global &&
+        groups.any((group) => group.name == GroupName.GLOBAL.name)) {
+      return GroupName.GLOBAL.name;
+    }
+    return currentGroupName ?? (groups.isEmpty ? null : groups.first.name);
+  }
+
+  String _fallbackLeaf() {
+    final mode = ref.read(patchClashConfigProvider).mode;
+    if (mode == Mode.direct) return RuleTarget.DIRECT.value;
+    final groups = ref.read(groupsProvider);
+    final groupName = _fallbackGroupName(
+      mode,
+      groups,
+      ref.read(
+        currentProfileProvider.select((profile) => profile?.currentGroupName),
+      ),
+    );
+    if (groupName == null) return '';
+    return ref.read(realSelectedProxyStateProvider(groupName)).proxyName;
+  }
+
+  /// The node the traffic actually uses: the dialed leaf of the newest
+  /// connection carrying proxied traffic, or the selected node when no
+  /// connection does. Direct mode answers DIRECT without reading anything,
+  /// and an empty selection never reaches the Core either: there is
+  /// nothing to derive from.
+  Future<String> _deriveEffectiveLeaf() async {
+    final fallback = _fallbackLeaf();
+    final mode = ref.read(patchClashConfigProvider).mode;
+    if (fallback.isEmpty ||
+        _isDirectLeaf(fallback) ||
+        mode == Mode.direct ||
+        !ref.read(isStartProvider)) {
+      return fallback;
+    }
+    final core = ref.read(coreHandlerProvider);
+    try {
+      final leaf = await core.getConnectionsWith(
+        (infos) => pickEffectiveLeaf(
+          infos.map(
+            (info) => (
+              chains: info.chains,
+              remoteDestination: info.metadata.remoteDestination,
+              isActive: info.isActive,
+              start: info.start,
+            ),
+          ),
+          since: _routeFloor,
+        ),
+      );
+      return leaf ?? fallback;
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  /// Re-derives the effective leaf on a slow tick so the card follows a
+  /// node switch that no selection or route change announced.
+  Future<void> _syncEffectiveLeaf() async {
+    if (!mounted || _probing) return;
+    if (!ref.read(isStartProvider) || !ref.read(appVisibleProvider)) return;
+    final leaf = await _deriveEffectiveLeaf();
+    if (!mounted) return;
+    if (leaf != _effectiveLeaf) {
+      setState(() => _effectiveLeaf = leaf);
+    }
+  }
 
   /// The address the leaf's newest connection actually dialed, if any: the
   /// resolved config address as observed, which wins over a fresh lookup.
@@ -278,21 +379,92 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     );
   }
 
+  void _openGeoDetail({
+    required String title,
+    required DetectionGeo? geo,
+    required String? ip,
+    required List<(String, String)> extra,
+  }) {
+    final localizations = context.appLocalizations;
+    final rows = <(String, String)>[
+      ...extra,
+      (
+        localizations.outboundIp,
+        ip == null ? '—' : maskIp(ip, masked: _maskIp),
+      ),
+    ];
+    if (geo != null) {
+      final carrier = chineseCarrierName(geo);
+      final original = geo.isp ?? geo.org;
+      final carrierValue = carrier == null
+          ? original
+          : original == null || original.toLowerCase() == carrier.toLowerCase()
+          ? carrier
+          : '$carrier ($original)';
+      final org = geo.org;
+      rows.addAll([
+        (
+          localizations.networkDetectionRegion,
+          chineseCountryName(geo.country, geo.countryCode) ??
+              geo.country ??
+              geo.countryCode ??
+              '—',
+        ),
+        (
+          localizations.networkDetectionCity,
+          chineseCityName(geo.city) ?? geo.city ?? '—',
+        ),
+        if (carrierValue != null)
+          (localizations.networkDetectionCarrier, carrierValue),
+        if (org != null && org != geo.isp) (localizations.ipOrganization, org),
+        if (geo.asn != null)
+          (
+            localizations.networkDetectionAsName,
+            'AS${geo.asn}${geo.asName != null ? ' ${geo.asName}' : ''}',
+          ),
+        if (geo.latitude != null)
+          (localizations.networkDetectionLatitude, '${geo.latitude}'),
+        if (geo.longitude != null)
+          (localizations.networkDetectionLongitude, '${geo.longitude}'),
+        if (geo.timezone != null)
+          (localizations.networkDetectionTimezone, geo.timezone!),
+        if (geo.sourceName != null)
+          (localizations.networkDetectionSource, geo.sourceName!),
+      ]);
+    }
+    unawaited(
+      showNestedSheet<void>(
+        context,
+        builder: (_) => _GeoDetailSheet(title: title, rows: rows),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final route = ref.watch(routeTrackerProvider);
     final isStart = ref.watch(isStartProvider);
+    final mode = ref.watch(
+      patchClashConfigProvider.select((state) => state.mode),
+    );
     final groups = ref.watch(groupsProvider);
     final groupName =
         ref.watch(
           currentProfileProvider.select((profile) => profile?.currentGroupName),
         ) ??
         (groups.isEmpty ? null : groups.first.name);
-    final leafName = ref
-        .watch(realSelectedProxyStateProvider(groupName ?? ''))
-        .proxyName;
+    final fallbackGroup = _fallbackGroupName(mode, groups, groupName);
+    final fallbackLeaf = mode == Mode.direct
+        ? RuleTarget.DIRECT.value
+        : ref
+              .watch(realSelectedProxyStateProvider(fallbackGroup ?? ''))
+              .proxyName;
+    final leaf = _effectiveLeaf ?? fallbackLeaf;
     final key = (
-      leaf: leafName,
+      leaf: leaf,
+      fallbackLeaf: fallbackLeaf,
+      mode: mode,
+      picks: route.picks,
       source: _source,
       refreshTick: _refreshTick,
       coreEpoch: route.coreEpoch,
@@ -387,7 +559,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
                 ),
             ],
           ),
-          _buildBody(context, leafName, snapshot, groupMembers, isStart, stale),
+          _buildBody(context, leaf, snapshot, groupMembers, isStart, stale),
         ],
       ),
     );
@@ -456,12 +628,31 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     Map<String, List<String>> groupMembers,
     bool isStart,
   ) {
+    final localizations = context.appLocalizations;
     final ordered = physicalHopOrder(snapshot.hops);
     final children = <Widget>[
       _ChainRow(
         glyph: AppGlyphs.target,
         lineBelow: true,
-        child: _entryLine(context, snapshot),
+        child: _TappableRow(
+          label: localizations.networkDetectionEntry,
+          onTap: () => _openGeoDetail(
+            title: localizations.networkDetectionEntry,
+            geo: snapshot.entry.geo,
+            ip: snapshot.entry.ip,
+            extra: [
+              (localizations.networkDetectionNode, snapshot.entry.name),
+              if (snapshot.entry.server != null)
+                (
+                  localizations.server,
+                  '${snapshot.entry.server}${snapshot.entry.port != null ? ':${snapshot.entry.port}' : ''}',
+                ),
+              if (snapshot.entry.delayMs != null)
+                (localizations.delay, '${snapshot.entry.delayMs}ms'),
+            ],
+          ),
+          child: _entryLine(context, snapshot),
+        ),
       ),
     ];
     for (final hop in ordered.skip(1)) {
@@ -477,7 +668,19 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
       _ChainRow(
         glyph: AppGlyphs.language,
         lineBelow: false,
-        child: _landingLine(context, snapshot, isStart),
+        child: _TappableRow(
+          label: localizations.networkDetectionExit,
+          onTap: () => _openGeoDetail(
+            title: localizations.networkDetectionExit,
+            geo: snapshot.landing,
+            ip: snapshot.landing?.ip,
+            extra: [
+              if (snapshot.landingDelayMs != null)
+                (localizations.delay, '${snapshot.landingDelayMs}ms'),
+            ],
+          ),
+          child: _landingLine(context, snapshot, isStart),
+        ),
       ),
     );
     return Column(spacing: 10, children: children);
@@ -495,9 +698,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     final geo = entry.geo;
     final subline = [
       entry.name,
-      geo?.country ?? geo?.countryCode,
-      geo?.city,
-      geo?.org,
+      if (geo != null) ...[geoPlaceLabel(geo), geoCarrierLabel(geo)],
       if (entry.unconfirmed) localizations.networkDetectionUnconfirmed,
     ].whereType<String>().where((part) => part.isNotEmpty).join(' · ');
     return Column(
@@ -522,7 +723,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
         ),
         Text(
           subline,
-          maxLines: 1,
+          maxLines: 2,
           overflow: TextOverflow.ellipsis,
           style: DashboardText.label(context),
         ),
@@ -561,14 +762,13 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
     final landing = snapshot.landing;
     final display = landing == null ? '—' : maskIp(landing.ip, masked: _maskIp);
     final geo = landing;
-    final subline = landing == null
+    final subline = geo == null
         ? isStart
               ? localizations.serviceFailed
               : localizations.notRunning
         : [
-            geo?.country ?? geo?.countryCode,
-            geo?.asn != null ? 'AS${geo?.asn}' : null,
-            geo?.org,
+            geoPlaceLabel(geo),
+            geoCarrierLabel(geo),
           ].whereType<String>().where((part) => part.isNotEmpty).join(' · ');
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -593,7 +793,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
         if (subline.isNotEmpty)
           Text(
             subline,
-            maxLines: 1,
+            maxLines: 2,
             overflow: TextOverflow.ellipsis,
             style: DashboardText.label(context),
           ),
@@ -615,11 +815,16 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
       final marker = localizations.networkDetectionUnconfirmed;
       serverValue = serverValue.isEmpty ? marker : '$serverValue · $marker';
     }
-    final location = [
-      entry.geo?.country ?? entry.geo?.countryCode,
-      entry.geo?.city,
-      entry.geo?.org,
-    ].whereType<String>().where((part) => part.isNotEmpty).join(' · ');
+    final geo = entry.geo;
+    final location = geo == null
+        ? ''
+        : [
+            chineseCountryName(geo.country, geo.countryCode) ??
+                geo.country ??
+                geo.countryCode,
+            chineseCityName(geo.city) ?? geo.city,
+            geoCarrierLabel(geo),
+          ].whereType<String>().where((part) => part.isNotEmpty).join(' · ');
     return Column(
       spacing: 8,
       children: [
@@ -666,19 +871,28 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
         _detailRow(
           context,
           localizations.networkDetectionRegion,
-          landing?.country ?? landing?.countryCode ?? '—',
+          chineseCountryName(landing?.country, landing?.countryCode) ??
+              landing?.country ??
+              landing?.countryCode ??
+              '—',
         ),
         _detailRow(
           context,
           localizations.networkDetectionCity,
-          landing?.city ?? '—',
+          chineseCityName(landing?.city) ?? landing?.city ?? '—',
         ),
         _detailRow(
           context,
           'ASN',
-          landing?.asn == null ? '—' : 'AS${landing?.asn}',
+          landing?.asn == null
+              ? '—'
+              : 'AS${landing?.asn}${landing?.asName != null ? ' ${landing?.asName}' : ''}',
         ),
-        _detailRow(context, localizations.ipOrganization, landing?.org ?? '—'),
+        _detailRow(
+          context,
+          localizations.ipOrganization,
+          landing == null ? '—' : geoCarrierLabel(landing) ?? '—',
+        ),
         _detailRow(
           context,
           localizations.delay,
@@ -724,6 +938,69 @@ Widget _detailRow(BuildContext context, String label, String value) {
       ),
     ],
   );
+}
+
+class _TappableRow extends StatelessWidget {
+  const _TappableRow({
+    required this.label,
+    required this.onTap,
+    required this.child,
+  });
+
+  final String label;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: child,
+      ),
+    );
+  }
+}
+
+class _GeoDetailSheet extends StatelessWidget {
+  const _GeoDetailSheet({required this.title, required this.rows});
+
+  final String title;
+  final List<(String, String)> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      title: title,
+      body: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          spacing: 12,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final (label, value) in rows)
+              Row(
+                spacing: 12,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: DashboardText.label(context)),
+                  Expanded(
+                    child: Text(
+                      value,
+                      textAlign: TextAlign.end,
+                      style: _valueStyle(context),
+                    ),
+                  ),
+                ],
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _ChainRow extends StatelessWidget {

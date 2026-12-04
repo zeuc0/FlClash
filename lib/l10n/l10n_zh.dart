@@ -96,6 +96,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get networkDetectionUnconfirmed => '未确认';
 
   @override
+  String get networkDetectionCarrier => '运营商';
+
+  @override
+  String get networkDetectionAsName => 'AS 名称';
+
+  @override
+  String get networkDetectionLatitude => '纬度';
+
+  @override
+  String get networkDetectionLongitude => '经度';
+
+  @override
+  String get networkDetectionTimezone => '时区';
+
+  @override
   String get outboundMode => '出站模式';
 
   @override

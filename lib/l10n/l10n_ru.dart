@@ -97,6 +97,21 @@ class AppLocalizationsRu extends AppLocalizations {
   String get networkDetectionUnconfirmed => 'Не подтверждено';
 
   @override
+  String get networkDetectionCarrier => 'Оператор';
+
+  @override
+  String get networkDetectionAsName => 'Имя AS';
+
+  @override
+  String get networkDetectionLatitude => 'Широта';
+
+  @override
+  String get networkDetectionLongitude => 'Долгота';
+
+  @override
+  String get networkDetectionTimezone => 'Часовой пояс';
+
+  @override
   String get outboundMode => 'Режим исходящего трафика';
 
   @override

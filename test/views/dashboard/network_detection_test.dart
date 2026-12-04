@@ -15,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 
 import '../../helpers/app_paths.dart';
+import '../../helpers/core_connections.dart';
 import '../../helpers/preferences.dart';
 import '../../helpers/test_app.dart';
 import '../../helpers/test_profiles.dart';
@@ -152,6 +153,7 @@ void main() {
     required Map<String, String> selected,
     Group? group,
     bool isStart = true,
+    bool stubRouteTracker = true,
     String httpBody =
         '{"status":"success","query":"127.0.0.1",'
         '"country":"United States","countryCode":"US",'
@@ -165,16 +167,17 @@ void main() {
         coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
         isStartProvider.overrideWithValue(isStart),
         selectedMapProvider.overrideWithValue(selected),
-        routeTrackerProvider.overrideWithBuild(
-          (_, _) => const RouteState(
-            coreEpoch: 1,
-            routeVersion: 1,
-            hostEpoch: 1,
-            proxied: true,
-            synced: true,
-            live: true,
+        if (stubRouteTracker)
+          routeTrackerProvider.overrideWithBuild(
+            (_, _) => const RouteState(
+              coreEpoch: 1,
+              routeVersion: 1,
+              hostEpoch: 1,
+              proxied: true,
+              synced: true,
+              live: true,
+            ),
           ),
-        ),
       ],
     );
     globalState.container = container;
@@ -220,11 +223,21 @@ void main() {
       find.descendant(of: find.byType(NetworkDetectionCard), matching: finder);
 
   void stubNoLiveConnections(_MockCore core) {
-    when(() => core.getConnectionsWith(any())).thenAnswer((invocation) async {
-      final present = invocation.positionalArguments.single as dynamic;
-      return present(const <TrackerInfo>[]);
-    });
+    whenConnections<String?>(core, () async => const <TrackerInfo>[]);
   }
+
+  void stubConnections(_MockCore core, List<TrackerInfo> Function() build) {
+    whenConnections<String?>(core, () async => build());
+  }
+
+  TrackerInfo liveConnection(String leaf, String remote) => TrackerInfo(
+    id: 'c-$leaf',
+    start: DateTime.now(),
+    metadata: Metadata(network: 'tcp', remoteDestination: remote),
+    chains: [leaf],
+    rule: 'MATCH',
+    rulePayload: '',
+  );
 
   testWidgets('a single node relaying abroad shows Relay and its landing', (
     tester,
@@ -278,8 +291,9 @@ void main() {
         (_) async => {
           'name': 'N0',
           'type': 'trojan',
+          // No port on purpose: a real dial to a routable address hangs
+          // in sandboxed CI until its timeout and the probe never lands.
           'server': '1.2.3.4',
-          'port': 443,
         },
       );
       when(() => core.outboundIp(any())).thenAnswer(
@@ -444,7 +458,7 @@ void main() {
       ),
     );
     verifyNever(() => core.getProxyDefinition(any()));
-    verifyNever(() => core.getConnectionsWith(any()));
+    verifyNever(() => core.getConnectionsWith<String?>(any()));
   });
 
   testWidgets('a stopped core shows the placeholder without probing', (
@@ -458,5 +472,345 @@ void main() {
     expect(inCard(find.text('Exit：')), findsOneWidget);
     expect(inCard(find.text('—')), findsOneWidget);
     expect(inCard(find.text('Not running')), findsOneWidget);
+  });
+
+  testWidgets(
+    'in rule mode the connection-derived node wins over a stale selection',
+    (tester) async {
+      final core = _MockCore();
+      when(() => core.getProxyDefinition('N0')).thenAnswer(
+        (_) async => {
+          'name': 'N0',
+          'type': 'trojan',
+          'server': '127.0.0.1',
+          'port': 443,
+        },
+      );
+      when(() => core.getProxyDefinition('N1')).thenAnswer(
+        (_) async => {
+          'name': 'N1',
+          'type': 'trojan',
+          'server': '127.0.0.1',
+          'port': 443,
+        },
+      );
+      when(() => core.outboundIp(any())).thenAnswer(
+        (_) async => const OutboundIpResult(
+          url: 'http://ip-api.com/json',
+          body:
+              '{"status":"success","query":"9.9.9.9",'
+              '"country":"United States","countryCode":"US",'
+              '"regionName":"California","city":"Los Angeles",'
+              '"as":"AS1234 Example","org":"Example"}',
+          chains: ['N1'],
+          delay: 120,
+          coreEpoch: 1,
+          routeVersion: 1,
+        ),
+      );
+      stubConnections(core, () => [liveConnection('N1', '203.0.113.9')]);
+      await pumpProbingCard(
+        tester,
+        core: core,
+        selected: const {'G0': 'N0'},
+        group: const Group(
+          type: GroupType.Selector,
+          name: 'G0',
+          hidden: false,
+          all: [
+            Proxy(name: 'N0', type: 'ss'),
+            Proxy(name: 'N1', type: 'ss'),
+          ],
+        ),
+      );
+      await tester.ensureVisible(find.byType(NetworkDetectionCard));
+      await tester.pump();
+
+      expect(inCard(find.text('Relay')), findsOneWidget);
+      expect(inCard(find.textContaining('N1')), findsOneWidget);
+      expect(inCard(find.textContaining('N0')), findsNothing);
+      expect(inCard(find.text('9.9.***.***')), findsOneWidget);
+    },
+  );
+
+  testWidgets('switching the selected node re-probes without a refresh', (
+    tester,
+  ) async {
+    final core = _MockCore();
+    const definitions = {
+      'N0': {'name': 'N0', 'type': 'trojan', 'server': '127.0.0.1'},
+      'N1': {'name': 'N1', 'type': 'trojan', 'server': '127.0.0.1'},
+    };
+    when(() => core.getProxyDefinition(any())).thenAnswer(
+      (invocation) async =>
+          definitions[invocation.positionalArguments.single as String],
+    );
+    when(() => core.outboundIp(any())).thenAnswer((invocation) async {
+      final params = invocation.positionalArguments.single as OutboundIpParams;
+      final query = params.proxyName == 'N1' ? '2.2.2.2' : '1.1.1.1';
+      return OutboundIpResult(
+        url: 'http://ip-api.com/json',
+        body:
+            '{"status":"success","query":"$query",'
+            '"country":"United States","countryCode":"US",'
+            '"regionName":"California","city":"Los Angeles",'
+            '"as":"AS1234 Example","org":"Example"}',
+        chains: [params.proxyName],
+        delay: 120,
+        coreEpoch: 1,
+        routeVersion: 1,
+      );
+    });
+    stubNoLiveConnections(core);
+    await pumpProbingCard(
+      tester,
+      core: core,
+      selected: const {'G0': 'N0'},
+      group: const Group(
+        type: GroupType.Selector,
+        name: 'G0',
+        hidden: false,
+        all: [
+          Proxy(name: 'N0', type: 'ss'),
+          Proxy(name: 'N1', type: 'ss'),
+        ],
+      ),
+    );
+    await tester.ensureVisible(find.byType(NetworkDetectionCard));
+    await tester.pump();
+
+    expect(inCard(find.textContaining('N0')), findsOneWidget);
+    expect(inCard(find.text('1.1.***.***')), findsOneWidget);
+
+    await tester.runAsync(() async {
+      // updateOverrides replaces the whole list: same providers, same
+      // count, only the selection changes.
+      container.updateOverrides([
+        profilesProvider.overrideWith(TestProfiles.new),
+        coreHandlerProvider.overrideWithValue(CoreController.scoped(core)),
+        isStartProvider.overrideWithValue(true),
+        selectedMapProvider.overrideWithValue(const {'G0': 'N1'}),
+        routeTrackerProvider.overrideWithBuild(
+          (_, _) => const RouteState(
+            coreEpoch: 1,
+            routeVersion: 1,
+            hostEpoch: 1,
+            proxied: true,
+            synced: true,
+            live: true,
+          ),
+        ),
+      ]);
+      await tester.pump();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await tester.pump();
+    });
+    await tester.pump();
+
+    expect(inCard(find.textContaining('N1')), findsOneWidget);
+    expect(inCard(find.text('2.2.***.***')), findsOneWidget);
+    expect(inCard(find.text('1.1.***.***')), findsNothing);
+  });
+
+  testWidgets('a core restart with a new leaf drops the stale snapshot', (
+    tester,
+  ) async {
+    final core = _MockCore();
+    var leaf = 'N0';
+    when(() => core.getProxyDefinition('N0')).thenAnswer(
+      (_) async => {
+        'name': 'N0',
+        'type': 'trojan',
+        'server': '127.0.0.1',
+        'port': 443,
+      },
+    );
+    when(() => core.getProxyDefinition('N1')).thenAnswer(
+      (_) async => {
+        'name': 'N1',
+        'type': 'trojan',
+        'server': '127.0.0.1',
+        'port': 443,
+      },
+    );
+    when(() => core.outboundIp(any())).thenAnswer((invocation) async {
+      final params = invocation.positionalArguments.single as OutboundIpParams;
+      final query = params.proxyName == 'N1' ? '2.2.2.2' : '1.1.1.1';
+      return OutboundIpResult(
+        url: 'http://ip-api.com/json',
+        body:
+            '{"status":"success","query":"$query",'
+            '"country":"United States","countryCode":"US",'
+            '"regionName":"California","city":"Los Angeles",'
+            '"as":"AS1234 Example","org":"Example"}',
+        chains: [params.proxyName],
+        delay: 120,
+        coreEpoch: 1,
+        routeVersion: 1,
+      );
+    });
+    stubConnections(core, () => [liveConnection(leaf, '203.0.113.9')]);
+    await pumpProbingCard(
+      tester,
+      core: core,
+      selected: const {'G0': 'N0'},
+      stubRouteTracker: false,
+      group: const Group(
+        type: GroupType.Selector,
+        name: 'G0',
+        hidden: false,
+        all: [
+          Proxy(name: 'N0', type: 'ss'),
+          Proxy(name: 'N1', type: 'ss'),
+        ],
+      ),
+    );
+    await tester.ensureVisible(find.byType(NetworkDetectionCard));
+    await tester.pump();
+
+    expect(inCard(find.textContaining('N0')), findsOneWidget);
+    expect(inCard(find.text('1.1.***.***')), findsOneWidget);
+
+    leaf = 'N1';
+    await tester.runAsync(() async {
+      // A core restart reaches the card as a route snapshot, the same way
+      // the real tracker reports it — not as an override replacement.
+      container
+          .read(routeTrackerProvider.notifier)
+          .applySnapshot(
+            const RouteSnapshot(coreEpoch: 2, routeVersion: 2, running: true),
+          );
+      await tester.pump();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await tester.pump();
+      // The epoch change first re-derives the leaf, then probes it; the
+      // probe itself dials the live entry address, so settle again.
+      await Future<void>.delayed(const Duration(seconds: 2));
+      await tester.pump();
+    });
+    await tester.pump();
+
+    expect(inCard(find.textContaining('N1')), findsOneWidget);
+    expect(inCard(find.text('2.2.***.***')), findsOneWidget);
+    expect(inCard(find.text('1.1.***.***')), findsNothing);
+  });
+
+  testWidgets('direct mode shows the empty state, back to rule re-probes', (
+    tester,
+  ) async {
+    final core = _MockCore();
+    when(() => core.getProxyDefinition('N0')).thenAnswer(
+      (_) async => {
+        'name': 'N0',
+        'type': 'trojan',
+        'server': '127.0.0.1',
+        'port': 443,
+      },
+    );
+    when(() => core.outboundIp(any())).thenAnswer(
+      (_) async => const OutboundIpResult(
+        url: 'http://ip-api.com/json',
+        body:
+            '{"status":"success","query":"1.1.1.1",'
+            '"country":"United States","countryCode":"US",'
+            '"regionName":"California","city":"Los Angeles",'
+            '"as":"AS1234 Example","org":"Example"}',
+        chains: ['N0'],
+        delay: 120,
+        coreEpoch: 1,
+        routeVersion: 1,
+      ),
+    );
+    stubNoLiveConnections(core);
+    await pumpProbingCard(tester, core: core, selected: const {'G0': 'N0'});
+    await tester.ensureVisible(find.byType(NetworkDetectionCard));
+    await tester.pump();
+
+    expect(inCard(find.text('1.1.***.***')), findsOneWidget);
+
+    await tester.runAsync(() async {
+      container
+          .read(patchClashConfigProvider.notifier)
+          .update((state) => state.copyWith(mode: Mode.direct));
+      await tester.pump();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await tester.pump();
+    });
+    await tester.pump();
+
+    expect(
+      inCard(find.text('Direct outbound — no node chain')),
+      findsOneWidget,
+    );
+    expect(inCard(find.text('1.1.***.***')), findsNothing);
+
+    await tester.runAsync(() async {
+      container
+          .read(patchClashConfigProvider.notifier)
+          .update((state) => state.copyWith(mode: Mode.rule));
+      await tester.pump();
+      await Future<void>.delayed(const Duration(seconds: 1));
+      await tester.pump();
+    });
+    await tester.pump();
+
+    expect(inCard(find.text('1.1.***.***')), findsOneWidget);
+    expect(inCard(find.text('Direct outbound — no node chain')), findsNothing);
+  });
+
+  testWidgets('tapping an entry row opens its detail sheet', (tester) async {
+    final core = _MockCore();
+    when(() => core.getProxyDefinition('N0')).thenAnswer(
+      (_) async => {
+        'name': 'N0',
+        'type': 'trojan',
+        'server': '127.0.0.1',
+        'port': 443,
+      },
+    );
+    when(() => core.outboundIp(any())).thenAnswer(
+      (_) async => const OutboundIpResult(
+        url: 'http://ip-api.com/json',
+        body:
+            '{"status":"success","query":"1.2.3.4",'
+            '"country":"United States","countryCode":"US",'
+            '"regionName":"California","city":"Los Angeles",'
+            '"as":"AS1234 Example","org":"Example"}',
+        chains: ['N0'],
+        delay: 120,
+        coreEpoch: 1,
+        routeVersion: 1,
+      ),
+    );
+    stubNoLiveConnections(core);
+    await pumpProbingCard(
+      tester,
+      core: core,
+      selected: const {'G0': 'N0'},
+      httpBody:
+          '{"status":"success","query":"127.0.0.1","country":"China",'
+          '"countryCode":"CN","regionName":"Guangdong","city":"Guangzhou",'
+          '"isp":"CHINANET","org":"CHINANET",'
+          '"as":"AS4134 CHINANET-BACKBONE","lat":23.1291,"lon":113.2644,'
+          '"timezone":"Asia/Shanghai"}',
+    );
+    await tester.ensureVisible(find.byType(NetworkDetectionCard));
+    await tester.pump();
+
+    expect(inCard(find.textContaining('中国电信')), findsOneWidget);
+    expect(inCard(find.textContaining('Guangzhou')), findsNothing);
+
+    await tester.tap(inCard(find.text('127.0.***.***')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Carrier'), findsOneWidget);
+    expect(find.textContaining('中国电信'), findsWidgets);
+    expect(find.textContaining('AS4134'), findsOneWidget);
+    expect(find.text('23.1291'), findsOneWidget);
+    expect(find.text('113.2644'), findsOneWidget);
+    expect(find.text('Asia/Shanghai'), findsOneWidget);
+    expect(find.text('ip-api.com'), findsOneWidget);
+    expect(find.text('127.0.0.1'), findsNothing);
   });
 }

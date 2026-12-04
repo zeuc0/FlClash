@@ -282,6 +282,36 @@ abstract class AppLocalizations {
   /// **'Unconfirmed'**
   String get networkDetectionUnconfirmed;
 
+  /// No description provided for @networkDetectionCarrier.
+  ///
+  /// In en, this message translates to:
+  /// **'Carrier'**
+  String get networkDetectionCarrier;
+
+  /// No description provided for @networkDetectionAsName.
+  ///
+  /// In en, this message translates to:
+  /// **'AS name'**
+  String get networkDetectionAsName;
+
+  /// No description provided for @networkDetectionLatitude.
+  ///
+  /// In en, this message translates to:
+  /// **'Latitude'**
+  String get networkDetectionLatitude;
+
+  /// No description provided for @networkDetectionLongitude.
+  ///
+  /// In en, this message translates to:
+  /// **'Longitude'**
+  String get networkDetectionLongitude;
+
+  /// No description provided for @networkDetectionTimezone.
+  ///
+  /// In en, this message translates to:
+  /// **'Time zone'**
+  String get networkDetectionTimezone;
+
   /// No description provided for @outboundMode.
   ///
   /// In en, this message translates to:

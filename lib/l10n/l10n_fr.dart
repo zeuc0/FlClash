@@ -97,6 +97,21 @@ class AppLocalizationsFr extends AppLocalizations {
   String get networkDetectionUnconfirmed => 'Non confirmé';
 
   @override
+  String get networkDetectionCarrier => 'Opérateur';
+
+  @override
+  String get networkDetectionAsName => 'Nom AS';
+
+  @override
+  String get networkDetectionLatitude => 'Latitude';
+
+  @override
+  String get networkDetectionLongitude => 'Longitude';
+
+  @override
+  String get networkDetectionTimezone => 'Fuseau horaire';
+
+  @override
   String get outboundMode => 'Mode sortant';
 
   @override

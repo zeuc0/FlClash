@@ -409,4 +409,256 @@ void main() {
       expect(pickLiveEntryIp(records, 'N0'), isNull);
     });
   });
+
+  group('pickEffectiveLeaf', () {
+    LiveEntryRecord record(
+      List<String> chains, {
+      bool isActive = true,
+      DateTime? start,
+    }) {
+      return (
+        chains: chains,
+        remoteDestination: '1.2.3.4',
+        isActive: isActive,
+        start: start ?? DateTime(2026, 12, 3, 21),
+      );
+    }
+
+    test('the newest live connection carrying traffic wins', () {
+      final records = [
+        record(['N0'], start: DateTime(2026, 12, 3, 20)),
+        record(['N1'], start: DateTime(2026, 12, 3, 22)),
+        record(['N2'], isActive: false, start: DateTime(2026, 12, 3, 23)),
+      ];
+      expect(pickEffectiveLeaf(records), 'N1');
+    });
+
+    test('the newest closed connection wins when nothing is live', () {
+      final records = [
+        record(['N0'], isActive: false, start: DateTime(2026, 12, 3, 20)),
+        record(['N1'], isActive: false, start: DateTime(2026, 12, 3, 22)),
+      ];
+      expect(pickEffectiveLeaf(records), 'N1');
+    });
+
+    test('direct and rejected heads never count as traffic', () {
+      final records = [
+        record(['DIRECT'], start: DateTime(2026, 12, 3, 23)),
+        record(['REJECT'], start: DateTime(2026, 12, 3, 22)),
+        record(['REJECT-DROP'], start: DateTime(2026, 12, 3, 21)),
+        record([], start: DateTime(2026, 12, 3, 20)),
+      ];
+      expect(pickEffectiveLeaf(records), isNull);
+    });
+
+    test('connections predating the route floor are ignored', () {
+      final floor = DateTime(2026, 12, 3, 22);
+      final records = [
+        record(['N0'], start: DateTime(2026, 12, 3, 23)),
+        record(['N1'], start: DateTime(2026, 12, 3, 21, 59)),
+      ];
+      expect(pickEffectiveLeaf(records), 'N0');
+      expect(pickEffectiveLeaf(records, since: floor), 'N0');
+      expect(pickEffectiveLeaf(records, since: DateTime(2026, 12, 4)), isNull);
+    });
+  });
+
+  group('chineseCarrierName', () {
+    test('maps the big three and the wider ISP set', () {
+      const cases = {
+        'CHINANET': '中国电信',
+        'China Telecom': '中国电信',
+        'CN2': '中国电信',
+        'China169 Backbone': '中国电信',
+        'China Unicom': '中国联通',
+        'CNCN': '中国联通',
+        'China Mobile': '中国移动',
+        'CMCC': '中国移动',
+        'CBN': '中国广电',
+        'China Broadcasting Network': '中国广电',
+        'Dr. Peng': '鹏博士',
+        'Great Wall Broadband': '鹏博士',
+        'CERNET': '中国教育网',
+        'China Education and Research Network': '中国教育网',
+        'CSTNET': '中国科技网',
+        'China Science and Technology Network': '中国科技网',
+        'Alibaba Cloud': '阿里云',
+        'Aliyun': '阿里云',
+        'Tencent Cloud': '腾讯云',
+        'Huawei Cloud': '华为云',
+        'Baidu': '百度云',
+        'JD Cloud': '京东云',
+        'UCloud': 'UCloud',
+        'BGP': 'BGP 多线',
+        'BGP Multicarrier': 'BGP 多线',
+      };
+      for (final entry in cases.entries) {
+        expect(
+          chineseCarrierName(DetectionGeo(ip: '1.2.3.4', isp: entry.key)),
+          entry.value,
+          reason: entry.key,
+        );
+      }
+    });
+
+    test('consults org and as name when the isp is missing', () {
+      expect(
+        chineseCarrierName(const DetectionGeo(ip: '1.2.3.4', org: 'CHINANET')),
+        '中国电信',
+      );
+      expect(
+        chineseCarrierName(
+          const DetectionGeo(ip: '1.2.3.4', asName: 'CHINANET-BACKBONE'),
+        ),
+        '中国电信',
+      );
+      expect(
+        chineseCarrierName(
+          const DetectionGeo(ip: '1.2.3.4', org: 'Shenzhen Tencent Computer'),
+        ),
+        '腾讯云',
+      );
+    });
+
+    test('an ASN decides only when no name matches', () {
+      expect(
+        chineseCarrierName(const DetectionGeo(ip: '1.2.3.4', asn: 4134)),
+        '中国电信',
+      );
+      expect(
+        chineseCarrierName(const DetectionGeo(ip: '1.2.3.4', asn: 9929)),
+        '中国联通',
+      );
+      expect(
+        chineseCarrierName(const DetectionGeo(ip: '1.2.3.4', asn: 9808)),
+        '中国移动',
+      );
+      expect(
+        chineseCarrierName(const DetectionGeo(ip: '1.2.3.4', asn: 4538)),
+        '中国教育网',
+      );
+      expect(
+        chineseCarrierName(const DetectionGeo(ip: '1.2.3.4', asn: 7497)),
+        '中国科技网',
+      );
+      expect(
+        chineseCarrierName(const DetectionGeo(ip: '1.2.3.4', asn: 12345)),
+        isNull,
+      );
+      expect(
+        chineseCarrierName(
+          const DetectionGeo(ip: '1.2.3.4', isp: 'BGP', asn: 4134),
+        ),
+        'BGP 多线',
+      );
+    });
+
+    test('an unknown carrier yields null so the raw name stays', () {
+      expect(
+        chineseCarrierName(
+          const DetectionGeo(ip: '1.2.3.4', isp: 'Ikuuu Network LTD'),
+        ),
+        isNull,
+      );
+      expect(chineseCarrierName(const DetectionGeo(ip: '1.2.3.4')), isNull);
+    });
+  });
+
+  group('geo labels', () {
+    test('chineseCityName maps known cities and nothing else', () {
+      expect(chineseCityName('Guangzhou'), '广州');
+      expect(chineseCityName('Shenzhen'), '深圳');
+      expect(chineseCityName('Shanghai'), '上海');
+      expect(chineseCityName('Beijing'), '北京');
+      expect(chineseCityName('Hong Kong'), '香港');
+      expect(chineseCityName('Pengpu'), '蚌埠');
+      expect(chineseCityName('Bengbu'), '蚌埠');
+      expect(chineseCityName('Tokyo'), '东京');
+      expect(chineseCityName('Nowhere City'), isNull);
+      expect(chineseCityName(null), isNull);
+    });
+
+    test('chineseCountryName maps codes first, then names', () {
+      expect(chineseCountryName('China', 'CN'), '中国');
+      expect(chineseCountryName('Hong Kong', 'HK'), '香港');
+      expect(chineseCountryName('Japan', 'JP'), '日本');
+      expect(chineseCountryName('United States', 'US'), '美国');
+      expect(chineseCountryName('China', null), '中国');
+      expect(chineseCountryName('Nowhere', 'XX'), isNull);
+      expect(chineseCountryName(null, null), isNull);
+    });
+
+    test('geoPlaceLabel prefers the city over the country', () {
+      const geo = DetectionGeo(
+        ip: '1.2.3.4',
+        country: 'China',
+        countryCode: 'CN',
+        city: 'Guangzhou',
+      );
+      expect(geoPlaceLabel(geo), '广州');
+      expect(
+        geoPlaceLabel(
+          const DetectionGeo(
+            ip: '1.2.3.4',
+            country: 'Hong Kong',
+            countryCode: 'HK',
+          ),
+        ),
+        '香港',
+      );
+      expect(geoPlaceLabel(const DetectionGeo(ip: '1.2.3.4')), isNull);
+    });
+
+    test('geoCarrierLabel falls back to the raw org or isp', () {
+      expect(
+        geoCarrierLabel(const DetectionGeo(ip: '1.2.3.4', isp: 'CHINANET')),
+        '中国电信',
+      );
+      expect(
+        geoCarrierLabel(
+          const DetectionGeo(ip: '1.2.3.4', org: 'Ikuuu Network LTD'),
+        ),
+        'Ikuuu Network LTD',
+      );
+      expect(
+        geoCarrierLabel(const DetectionGeo(ip: '1.2.3.4', isp: 'Example ISP')),
+        'Example ISP',
+      );
+      expect(geoCarrierLabel(const DetectionGeo(ip: '1.2.3.4')), isNull);
+    });
+  });
+
+  test('parseIpApiGeo keeps isp, as name and coordinates', () {
+    final geo = parseIpApiGeo(
+      '{"status":"success","query":"59.38.1.2","country":"China",'
+      '"countryCode":"CN","city":"Guangzhou","isp":"CHINANET",'
+      '"org":"CHINANET","as":"AS4134 CHINANET-BACKBONE",'
+      '"lat":23.1291,"lon":113.2644,"timezone":"Asia/Shanghai"}',
+    );
+    expect(geo?.isp, 'CHINANET');
+    expect(geo?.org, 'CHINANET');
+    expect(geo?.asName, 'CHINANET-BACKBONE');
+    expect(geo?.latitude, 23.1291);
+    expect(geo?.longitude, 113.2644);
+    expect(geo?.timezone, 'Asia/Shanghai');
+    expect(geo?.sourceName, 'ip-api.com');
+    expect(chineseCarrierName(geo!), '中国电信');
+    expect(geoPlaceLabel(geo), '广州');
+  });
+
+  test('parseIpSbGeo keeps isp, organization and coordinates', () {
+    final geo = parseIpSbGeo(
+      '{"ip":"163.5.1.2","country":"China","country_code":"CN",'
+      '"city":"Guangzhou","isp":"CHINANET","organization":"CHINANET",'
+      '"asn":4134,"asn_organization":"CHINANET-BACKBONE",'
+      '"latitude":23.1291,"longitude":113.2644,"timezone":"Asia/Shanghai"}',
+    );
+    expect(geo?.isp, 'CHINANET');
+    expect(geo?.org, 'CHINANET');
+    expect(geo?.asName, 'CHINANET-BACKBONE');
+    expect(geo?.latitude, 23.1291);
+    expect(geo?.longitude, 113.2644);
+    expect(geo?.timezone, 'Asia/Shanghai');
+    expect(geo?.sourceName, 'ip.sb');
+  });
 }

@@ -27,7 +27,13 @@ class DetectionGeo {
     this.region,
     this.city,
     this.asn,
+    this.asName,
     this.org,
+    this.isp,
+    this.latitude,
+    this.longitude,
+    this.timezone,
+    this.sourceName,
   });
 
   final String ip;
@@ -36,7 +42,13 @@ class DetectionGeo {
   final String? region;
   final String? city;
   final int? asn;
+  final String? asName;
   final String? org;
+  final String? isp;
+  final double? latitude;
+  final double? longitude;
+  final String? timezone;
+  final String? sourceName;
 }
 
 class DetectionHop {
@@ -90,6 +102,19 @@ int? _asnOf(Object? value) {
   return null;
 }
 
+String? _asNameOf(Object? value) {
+  if (value is! String) return null;
+  final match = RegExp(r'AS\d+\s+(.*)').firstMatch(value);
+  final name = match?.group(1)?.trim();
+  return name == null || name.isEmpty ? null : name;
+}
+
+double? _doubleOf(Object? value) {
+  if (value is num) return value.toDouble();
+  if (value is String) return double.tryParse(value);
+  return null;
+}
+
 DetectionGeo? parseIpApiGeo(String body) {
   try {
     final json = jsonDecode(body);
@@ -104,7 +129,13 @@ DetectionGeo? parseIpApiGeo(String body) {
       region: _string(json, 'regionName'),
       city: _string(json, 'city'),
       asn: _asnOf(json['as']),
-      org: _string(json, 'org') ?? _string(json, 'isp'),
+      asName: _asNameOf(json['as']),
+      org: _string(json, 'org'),
+      isp: _string(json, 'isp'),
+      latitude: _doubleOf(json['lat']),
+      longitude: _doubleOf(json['lon']),
+      timezone: _string(json, 'timezone'),
+      sourceName: 'ip-api.com',
     );
   } catch (_) {
     return null;
@@ -124,7 +155,17 @@ DetectionGeo? parseIpSbGeo(String body) {
       region: _string(json, 'region'),
       city: _string(json, 'city'),
       asn: _asnOf(json['asn']),
-      org: _string(json, 'organization') ?? _string(json, 'isp'),
+      asName:
+          _string(json, 'asn_organization') ??
+          _string(json, 'asname') ??
+          _asNameOf(json['asn']) ??
+          _asNameOf(json['as']),
+      org: _string(json, 'organization'),
+      isp: _string(json, 'isp'),
+      latitude: _doubleOf(json['latitude']),
+      longitude: _doubleOf(json['longitude']),
+      timezone: _string(json, 'timezone'),
+      sourceName: 'ip.sb',
     );
   } catch (_) {
     return null;
@@ -148,6 +189,7 @@ DetectionGeo? parseCloudflareTrace(String body) {
   return DetectionGeo(
     ip: ip,
     countryCode: loc != null && loc.isNotEmpty ? loc : null,
+    sourceName: 'cloudflare.com',
   );
 }
 
@@ -357,6 +399,211 @@ String? pickLiveEntryIp(Iterable<LiveEntryRecord> records, String leaf) {
   }
   return bestIp;
 }
+
+bool _isRoutedHead(String head) =>
+    head != 'DIRECT' && head != 'REJECT' && head != 'REJECT-DROP';
+
+/// The node actually carrying proxied traffic: the dialed leaf of the
+/// newest usable connection. Records started before [since] belong to an
+/// older route and never win; without one, the answer is null and the
+/// caller falls back to the selected node.
+String? pickEffectiveLeaf(
+  Iterable<LiveEntryRecord> records, {
+  DateTime? since,
+}) {
+  LiveEntryRecord? best;
+  for (final record in records) {
+    if (record.chains.isEmpty || !_isRoutedHead(record.chains.first)) {
+      continue;
+    }
+    if (since != null && record.start.isBefore(since)) continue;
+    if (best == null ||
+        (record.isActive && !best.isActive) ||
+        (record.isActive == best.isActive &&
+            record.start.isAfter(best.start))) {
+      best = record;
+    }
+  }
+  return best?.chains.first;
+}
+
+/// The carrier behind an entry or landing address, in Chinese. Names match
+/// most specific first and an ASN decides only when no name matches; an
+/// unknown carrier yields null so the raw string stays on screen.
+String? chineseCarrierName(DetectionGeo geo) {
+  final lowered = [
+    geo.isp,
+    geo.org,
+    geo.asName,
+  ].whereType<String>().map((value) => value.toLowerCase()).toList();
+  bool has(List<String> needles) =>
+      lowered.any((candidate) => needles.any(candidate.contains));
+  if (has(['chinanet', 'china telecom', 'cn2', 'china169', '电信'])) {
+    return '中国电信';
+  }
+  if (has(['china unicom', 'unicom', 'cncn', '联通'])) return '中国联通';
+  if (has(['china mobile', 'cmcc', 'cmnet', '移动'])) return '中国移动';
+  if (has(['broadcasting', 'cbn', '广电'])) return '中国广电';
+  if (has(['peng', 'great wall', '长城', '鹏博士'])) return '鹏博士';
+  if (has(['cernet', 'education', '教育'])) return '中国教育网';
+  if (has(['cstnet', 'science and technology', '科技'])) return '中国科技网';
+  if (has(['alibaba', 'aliyun', '阿里'])) return '阿里云';
+  if (has(['tencent', '腾讯'])) return '腾讯云';
+  if (has(['huawei', '华为'])) return '华为云';
+  if (has(['baidu', '百度'])) return '百度云';
+  if (has(['jd.com', 'jd cloud', 'jingdong', '京东'])) return '京东云';
+  if (has(['ucloud'])) return 'UCloud';
+  if (has(['bgp'])) return 'BGP 多线';
+  switch (geo.asn) {
+    case 4134 || 4837:
+      return '中国电信';
+    case 9929:
+      return '中国联通';
+    case 9808 || 58453:
+      return '中国移动';
+    case 4538:
+      return '中国教育网';
+    case 7497:
+      return '中国科技网';
+  }
+  return null;
+}
+
+const _chineseCities = <String, String>{
+  'guangzhou': '广州',
+  'shenzhen': '深圳',
+  'shanghai': '上海',
+  'beijing': '北京',
+  'hong kong': '香港',
+  'hongkong': '香港',
+  'bengbu': '蚌埠',
+  'pengpu': '蚌埠',
+  'chengdu': '成都',
+  'chongqing': '重庆',
+  'hangzhou': '杭州',
+  'nanjing': '南京',
+  'wuhan': '武汉',
+  "xi'an": '西安',
+  'xian': '西安',
+  'tianjin': '天津',
+  'suzhou': '苏州',
+  'changsha': '长沙',
+  'zhengzhou': '郑州',
+  'qingdao': '青岛',
+  'dalian': '大连',
+  'ningbo': '宁波',
+  'xiamen': '厦门',
+  'fuzhou': '福州',
+  'hefei': '合肥',
+  'kunming': '昆明',
+  'guiyang': '贵阳',
+  'nanning': '南宁',
+  'haikou': '海口',
+  'lanzhou': '兰州',
+  'xining': '西宁',
+  'yinchuan': '银川',
+  'hohhot': '呼和浩特',
+  'urumqi': '乌鲁木齐',
+  'lhasa': '拉萨',
+  'taipei': '台北',
+  'macao': '澳门',
+  'macau': '澳门',
+  'shantou': '汕头',
+  'jieyang': '揭阳',
+  'chaozhou': '潮州',
+  'dongguan': '东莞',
+  'foshan': '佛山',
+  'zhuhai': '珠海',
+  'huizhou': '惠州',
+  'zhongshan': '中山',
+  'jiangmen': '江门',
+  'zhanjiang': '湛江',
+  'maoming': '茂名',
+  'yangjiang': '阳江',
+  'shaoguan': '韶关',
+  'meizhou': '梅州',
+  'heyuan': '河源',
+  'qingyuan': '清远',
+  'zhaoqing': '肇庆',
+  'yunfu': '云浮',
+  'shanwei': '汕尾',
+  'tokyo': '东京',
+  'osaka': '大阪',
+  'singapore': '新加坡',
+  'los angeles': '洛杉矶',
+  'new york': '纽约',
+  'san francisco': '旧金山',
+  'london': '伦敦',
+  'frankfurt': '法兰克福',
+  'seoul': '首尔',
+  'sydney': '悉尼',
+  'toronto': '多伦多',
+};
+
+String? chineseCityName(String? city) {
+  if (city == null) return null;
+  return _chineseCities[city.toLowerCase().trim()];
+}
+
+const _chineseCountries = <String, String>{
+  'CN': '中国',
+  'HK': '香港',
+  'MO': '澳门',
+  'TW': '台湾',
+  'JP': '日本',
+  'US': '美国',
+  'SG': '新加坡',
+  'KR': '韩国',
+  'GB': '英国',
+  'DE': '德国',
+  'FR': '法国',
+  'AU': '澳大利亚',
+  'CA': '加拿大',
+  'NL': '荷兰',
+  'RU': '俄罗斯',
+  'IN': '印度',
+  'BR': '巴西',
+  'ID': '印度尼西亚',
+  'MY': '马来西亚',
+  'TH': '泰国',
+  'VN': '越南',
+  'PH': '菲律宾',
+  'TR': '土耳其',
+  'AE': '阿联酋',
+  'ZA': '南非',
+};
+
+String? chineseCountryName(String? country, String? countryCode) {
+  final byCode = countryCode == null
+      ? null
+      : _chineseCountries[countryCode.toUpperCase()];
+  if (byCode != null) return byCode;
+  if (country == null) return null;
+  const byName = <String, String>{
+    'china': '中国',
+    'hong kong': '香港',
+    'japan': '日本',
+    'united states': '美国',
+    'singapore': '新加坡',
+    'south korea': '韩国',
+    'taiwan': '台湾',
+  };
+  return byName[country.toLowerCase().trim()];
+}
+
+/// The place part of a collapsed geo line: city, else country, in Chinese
+/// where known, else the raw string.
+String? geoPlaceLabel(DetectionGeo geo) =>
+    chineseCityName(geo.city) ??
+    geo.city ??
+    chineseCountryName(geo.country, geo.countryCode) ??
+    geo.country ??
+    geo.countryCode;
+
+/// The carrier part of a collapsed geo line: the mapped Chinese name, else
+/// the raw organization or ISP string.
+String? geoCarrierLabel(DetectionGeo geo) =>
+    chineseCarrierName(geo) ?? geo.org ?? geo.isp;
 
 typedef DetectionFetch = Future<String> Function(Uri url);
 typedef DetectionLookup = Future<List<InternetAddress>> Function(String host);

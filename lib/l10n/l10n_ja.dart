@@ -96,6 +96,21 @@ class AppLocalizationsJa extends AppLocalizations {
   String get networkDetectionUnconfirmed => '未確認';
 
   @override
+  String get networkDetectionCarrier => '通信事業者';
+
+  @override
+  String get networkDetectionAsName => 'AS名';
+
+  @override
+  String get networkDetectionLatitude => '緯度';
+
+  @override
+  String get networkDetectionLongitude => '経度';
+
+  @override
+  String get networkDetectionTimezone => 'タイムゾーン';
+
+  @override
   String get outboundMode => 'アウトバウンドモード';
 
   @override

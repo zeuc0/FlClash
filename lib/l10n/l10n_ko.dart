@@ -96,6 +96,21 @@ class AppLocalizationsKo extends AppLocalizations {
   String get networkDetectionUnconfirmed => '확인되지 않음';
 
   @override
+  String get networkDetectionCarrier => '통신사';
+
+  @override
+  String get networkDetectionAsName => 'AS 이름';
+
+  @override
+  String get networkDetectionLatitude => '위도';
+
+  @override
+  String get networkDetectionLongitude => '경도';
+
+  @override
+  String get networkDetectionTimezone => '시간대';
+
+  @override
   String get outboundMode => '아웃바운드 모드';
 
   @override
