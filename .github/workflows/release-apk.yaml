@@ -2,12 +2,6 @@ name: release-apk
 
 on:
   workflow_dispatch:
-  # TEMPORARY: the workflow only exists on this non-default branch, so GitHub
-  # has not registered it and workflow_dispatch returns 404. This push trigger
-  # registers it via one push; it will be removed right after the build.
-  push:
-    branches: [feature/network-detection]
-    paths: [.github/workflows/release-apk.yaml]
 
 concurrency:
   group: release-apk-${{ github.ref }}
