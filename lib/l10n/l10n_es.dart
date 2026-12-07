@@ -75,13 +75,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get networkDetectionCity => 'Ciudad';
 
   @override
-  String get networkDetectionMaskIp => 'Ocultar IP';
-
-  @override
-  String get networkDetectionMaskIpDesc =>
-      'Mostrar solo los dos primeros octetos';
-
-  @override
   String get networkDetectionSource => 'Fuente de datos';
 
   @override
@@ -2843,6 +2836,9 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get ipSourceIpMismatch => 'IP de salida distinta';
+
+  @override
+  String get showIp => 'Mostrar IP';
 
   @override
   String get hideIp => 'Ocultar IP';

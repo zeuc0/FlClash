@@ -75,12 +75,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get networkDetectionCity => '城市';
 
   @override
-  String get networkDetectionMaskIp => 'IP 脱敏';
-
-  @override
-  String get networkDetectionMaskIpDesc => '只显示前两段';
-
-  @override
   String get networkDetectionSource => '数据源';
 
   @override
@@ -2663,6 +2657,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get ipSourceIpMismatch => '出站 IP 不一致';
+
+  @override
+  String get showIp => '显示 IP';
 
   @override
   String get hideIp => '隐藏 IP';

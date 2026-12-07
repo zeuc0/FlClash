@@ -11,7 +11,6 @@ import 'package:fl_clash/views/dashboard/style.dart';
 import 'package:fl_clash/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:prism_ui/prism_ui.dart';
 
 import 'card.dart';
 
@@ -110,17 +109,11 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
   }
 
   Future<void> _loadSettings() async {
-    final maskIp = await preferences.getDetectionMaskIp();
     final source = DetectionGeoSource.byId(
       await preferences.getDetectionSourceId(),
     );
-    if (!mounted) return;
-    if (maskIp != _maskIp || source != _source) {
-      setState(() {
-        _maskIp = maskIp;
-        _source = source;
-      });
-    }
+    if (!mounted || source == _source) return;
+    setState(() => _source = source);
   }
 
   Future<void> _run(_DetectionKey key) async {
@@ -420,12 +413,7 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
       showNestedSheet<void>(
         context,
         builder: (_) => _DetectionSettingsSheet(
-          maskIp: _maskIp,
           source: _source,
-          onMaskIpChanged: (value) {
-            setState(() => _maskIp = value);
-            unawaited(preferences.setDetectionMaskIp(value));
-          },
           onSourceChanged: (value) {
             setState(() => _source = value);
             unawaited(preferences.setDetectionSourceId(value.id));
@@ -581,6 +569,11 @@ class _NetworkDetectionCardState extends ConsumerState<NetworkDetectionCard> {
                 ),
             ],
             trailing: [
+              DashboardIconButton(
+                glyph: _maskIp ? AppGlyphs.eye : AppGlyphs.eyeOff,
+                tooltip: _maskIp ? localizations.showIp : localizations.hideIp,
+                onPressed: () => setState(() => _maskIp = !_maskIp),
+              ),
               DashboardIconButton(
                 glyph: AppGlyphs.refresh,
                 tooltip: localizations.retry,
@@ -1127,15 +1120,11 @@ class _ChainRow extends StatelessWidget {
 
 class _DetectionSettingsSheet extends StatelessWidget {
   const _DetectionSettingsSheet({
-    required this.maskIp,
     required this.source,
-    required this.onMaskIpChanged,
     required this.onSourceChanged,
   });
 
-  final bool maskIp;
   final DetectionGeoSource source;
-  final ValueChanged<bool> onMaskIpChanged;
   final ValueChanged<DetectionGeoSource> onSourceChanged;
 
   @override
@@ -1145,23 +1134,11 @@ class _DetectionSettingsSheet extends StatelessWidget {
     return Scaffold(
       title: localizations.networkDetection,
       body: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(16, context.contentTopPadding, 16, 16),
         child: Column(
           spacing: 12,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            DashboardSwitchRow(
-              glyph: AppGlyphs.settings,
-              title: localizations.networkDetectionMaskIp,
-              subtitle: localizations.networkDetectionMaskIpDesc,
-              value: maskIp,
-              iconSize: 40,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-              radius: DashboardCorner.block,
-              onTap: () => onMaskIpChanged(!maskIp),
-              onChanged: onMaskIpChanged,
-            ),
-            const SizedBox(height: 4),
             Text(
               localizations.networkDetectionSource,
               style: DashboardText.label(context),

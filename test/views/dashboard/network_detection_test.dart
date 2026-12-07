@@ -8,6 +8,7 @@ import 'package:fl_clash/models/models.dart';
 import 'package:fl_clash/providers/providers.dart';
 import 'package:fl_clash/state.dart';
 import 'package:fl_clash/views/dashboard/dashboard.dart';
+import 'package:fl_clash/views/dashboard/widgets/card.dart';
 import 'package:fl_clash/views/dashboard/widgets/widgets.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -281,6 +282,103 @@ void main() {
     expect(find.text('Region'), findsOneWidget);
     expect(inCard(find.text('1.2.***.***')), findsOneWidget);
     expect(find.text('120ms'), findsOneWidget);
+  });
+
+  testWidgets('the eye button reveals and re-masks both addresses', (
+    tester,
+  ) async {
+    final core = _MockCore();
+    when(() => core.getProxyDefinition('N0')).thenAnswer(
+      (_) async => {
+        'name': 'N0',
+        'type': 'trojan',
+        'server': '127.0.0.1',
+        'port': 443,
+      },
+    );
+    when(() => core.outboundIp(any())).thenAnswer(
+      (_) async => const OutboundIpResult(
+        url: 'http://ip-api.com/json',
+        body:
+            '{"status":"success","query":"1.2.3.4",'
+            '"country":"United States","countryCode":"US",'
+            '"regionName":"California","city":"Los Angeles",'
+            '"as":"AS1234 Example","org":"Example"}',
+        chains: ['N0'],
+        delay: 120,
+        coreEpoch: 1,
+        routeVersion: 1,
+      ),
+    );
+    stubNoLiveConnections(core);
+    await pumpProbingCard(tester, core: core, selected: const {'G0': 'N0'});
+    await tester.ensureVisible(find.byType(NetworkDetectionCard));
+    await tester.pump();
+
+    expect(inCard(find.text('127.0.***.***')), findsOneWidget);
+    expect(inCard(find.text('1.2.***.***')), findsOneWidget);
+
+    await tester.tap(inCard(find.byTooltip('Show IP')));
+    await tester.pump();
+    expect(inCard(find.text('127.0.0.1')), findsOneWidget);
+    expect(inCard(find.text('1.2.3.4')), findsOneWidget);
+    expect(inCard(find.text('127.0.***.***')), findsNothing);
+    expect(inCard(find.text('1.2.***.***')), findsNothing);
+
+    await tester.tap(inCard(find.byTooltip('Hide IP')));
+    await tester.pump();
+    expect(inCard(find.text('127.0.***.***')), findsOneWidget);
+    expect(inCard(find.text('1.2.***.***')), findsOneWidget);
+  });
+
+  testWidgets('the settings sheet lists sources without a mask switch', (
+    tester,
+  ) async {
+    final core = _MockCore();
+    when(() => core.getProxyDefinition('N0')).thenAnswer(
+      (_) async => {
+        'name': 'N0',
+        'type': 'trojan',
+        'server': '127.0.0.1',
+        'port': 443,
+      },
+    );
+    when(() => core.outboundIp(any())).thenAnswer(
+      (_) async => const OutboundIpResult(
+        url: 'http://ip-api.com/json',
+        body:
+            '{"status":"success","query":"1.2.3.4",'
+            '"country":"United States","countryCode":"US",'
+            '"regionName":"California","city":"Los Angeles",'
+            '"as":"AS1234 Example","org":"Example"}',
+        chains: ['N0'],
+        delay: 120,
+        coreEpoch: 1,
+        routeVersion: 1,
+      ),
+    );
+    stubNoLiveConnections(core);
+    await pumpProbingCard(tester, core: core, selected: const {'G0': 'N0'});
+    await tester.ensureVisible(find.byType(NetworkDetectionCard));
+    await tester.pump();
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 120));
+    await tester.pump();
+
+    await tester.tap(
+      find.ancestor(
+        of: inCard(find.byTooltip('Settings')),
+        matching: find.byType(DashboardIconButton),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+
+    expect(find.text('Mask IP addresses'), findsNothing);
+    expect(find.text('Data source'), findsOneWidget);
+    expect(find.text('Auto'), findsOneWidget);
+    expect(find.text('ip-api.com'), findsOneWidget);
+    expect(find.text('ip.sb'), findsOneWidget);
   });
 
   testWidgets(

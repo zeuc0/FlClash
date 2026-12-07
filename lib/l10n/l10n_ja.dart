@@ -75,12 +75,6 @@ class AppLocalizationsJa extends AppLocalizations {
   String get networkDetectionCity => '都市';
 
   @override
-  String get networkDetectionMaskIp => 'IPをマスク';
-
-  @override
-  String get networkDetectionMaskIpDesc => '最初の2オクテットのみ表示';
-
-  @override
   String get networkDetectionSource => 'データソース';
 
   @override
@@ -2684,6 +2678,9 @@ class AppLocalizationsJa extends AppLocalizations {
 
   @override
   String get ipSourceIpMismatch => 'アウトバウンド IP が不一致';
+
+  @override
+  String get showIp => 'IP を表示';
 
   @override
   String get hideIp => 'IP を隠す';

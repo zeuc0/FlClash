@@ -75,13 +75,6 @@ class AppLocalizationsRu extends AppLocalizations {
   String get networkDetectionCity => 'Город';
 
   @override
-  String get networkDetectionMaskIp => 'Скрыть IP';
-
-  @override
-  String get networkDetectionMaskIpDesc =>
-      'Показывать только первые два октета';
-
-  @override
   String get networkDetectionSource => 'Источник данных';
 
   @override
@@ -2819,6 +2812,9 @@ class AppLocalizationsRu extends AppLocalizations {
 
   @override
   String get ipSourceIpMismatch => 'Другой исходящий IP';
+
+  @override
+  String get showIp => 'Показать IP';
 
   @override
   String get hideIp => 'Скрыть IP';

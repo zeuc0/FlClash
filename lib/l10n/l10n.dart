@@ -240,18 +240,6 @@ abstract class AppLocalizations {
   /// **'City'**
   String get networkDetectionCity;
 
-  /// No description provided for @networkDetectionMaskIp.
-  ///
-  /// In en, this message translates to:
-  /// **'Mask IP addresses'**
-  String get networkDetectionMaskIp;
-
-  /// No description provided for @networkDetectionMaskIpDesc.
-  ///
-  /// In en, this message translates to:
-  /// **'Show only the first two octets'**
-  String get networkDetectionMaskIpDesc;
-
   /// No description provided for @networkDetectionSource.
   ///
   /// In en, this message translates to:
@@ -5123,6 +5111,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Different outbound IP'**
   String get ipSourceIpMismatch;
+
+  /// No description provided for @showIp.
+  ///
+  /// In en, this message translates to:
+  /// **'Show IP'**
+  String get showIp;
 
   /// No description provided for @hideIp.
   ///

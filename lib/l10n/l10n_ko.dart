@@ -75,12 +75,6 @@ class AppLocalizationsKo extends AppLocalizations {
   String get networkDetectionCity => '도시';
 
   @override
-  String get networkDetectionMaskIp => 'IP 마스킹';
-
-  @override
-  String get networkDetectionMaskIpDesc => '처음 두 옥텟만 표시';
-
-  @override
   String get networkDetectionSource => '데이터 소스';
 
   @override
@@ -2733,6 +2727,9 @@ class AppLocalizationsKo extends AppLocalizations {
 
   @override
   String get ipSourceIpMismatch => '아웃바운드 IP가 다름';
+
+  @override
+  String get showIp => 'IP 표시';
 
   @override
   String get hideIp => 'IP 숨기기';
