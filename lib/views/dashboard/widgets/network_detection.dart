@@ -1185,5 +1185,7 @@ String _sourceLabel(BuildContext context, DetectionGeoSource source) {
     DetectionGeoSource.auto => localizations.networkDetectionSourceAuto,
     DetectionGeoSource.ipApi => 'ip-api.com',
     DetectionGeoSource.ipSb => 'ip.sb',
+    DetectionGeoSource.ipWhoIs => 'ipwho.is',
+    DetectionGeoSource.freeIpApi => 'freeipapi.com',
   };
 }

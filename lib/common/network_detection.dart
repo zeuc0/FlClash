@@ -5,7 +5,9 @@ import 'dart:io';
 enum DetectionGeoSource {
   auto('auto'),
   ipApi('ip-api'),
-  ipSb('ip.sb');
+  ipSb('ip.sb'),
+  ipWhoIs('ipwho.is'),
+  freeIpApi('freeipapi');
 
   const DetectionGeoSource(this.id);
 
@@ -87,8 +89,8 @@ class DetectionEntry {
   final bool unconfirmed;
 }
 
-String? _string(Map<String, dynamic> json, String key) {
-  final value = json[key];
+String? _string(Map<String, dynamic>? json, String key) {
+  final value = json?[key];
   return value is String && value.isNotEmpty ? value : null;
 }
 
@@ -172,6 +174,65 @@ DetectionGeo? parseIpSbGeo(String body) {
   }
 }
 
+DetectionGeo? parseIpWhoIsGeo(String body) {
+  try {
+    final json = jsonDecode(body);
+    if (json is! Map<String, dynamic>) return null;
+    if (json['success'] != true) return null;
+    final ip = _string(json, 'ip');
+    if (ip == null) return null;
+    final connection = json['connection'];
+    final connectionMap = connection is Map<String, dynamic>
+        ? connection
+        : null;
+    final timezone = json['timezone'];
+    final timezoneMap = timezone is Map<String, dynamic> ? timezone : null;
+    return DetectionGeo(
+      ip: ip,
+      countryCode: _string(json, 'country_code'),
+      country: _string(json, 'country'),
+      region: _string(json, 'region'),
+      city: _string(json, 'city'),
+      asn: _asnOf(connectionMap?['asn']),
+      asName: _string(connectionMap, 'org'),
+      org: _string(connectionMap, 'org'),
+      isp: _string(connectionMap, 'isp'),
+      latitude: _doubleOf(json['latitude']),
+      longitude: _doubleOf(json['longitude']),
+      timezone: _string(timezoneMap, 'id'),
+      sourceName: 'ipwho.is',
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
+DetectionGeo? parseFreeIpApiGeo(String body) {
+  try {
+    final json = jsonDecode(body);
+    if (json is! Map<String, dynamic>) return null;
+    final ip = _string(json, 'ipAddress');
+    if (ip == null) return null;
+    final org = _string(json, 'asnOrganization');
+    return DetectionGeo(
+      ip: ip,
+      countryCode: _string(json, 'countryCode'),
+      country: _string(json, 'countryName'),
+      region: _string(json, 'regionName'),
+      city: _string(json, 'cityName'),
+      asn: _asnOf(json['asn']),
+      asName: org,
+      org: org,
+      isp: org,
+      latitude: _doubleOf(json['latitude']),
+      longitude: _doubleOf(json['longitude']),
+      sourceName: 'freeipapi.com',
+    );
+  } catch (_) {
+    return null;
+  }
+}
+
 DetectionGeo? parseCloudflareTrace(String body) {
   String? ip;
   String? loc;
@@ -196,6 +257,8 @@ DetectionGeo? parseCloudflareTrace(String body) {
 DetectionGeo? parseProxiedGeo(String url, String body) {
   if (url.contains('ip-api.com')) return parseIpApiGeo(body);
   if (url.contains('api.ip.sb')) return parseIpSbGeo(body);
+  if (url.contains('ipwho.is')) return parseIpWhoIsGeo(body);
+  if (url.contains('freeipapi.com')) return parseFreeIpApiGeo(body);
   if (url.contains('cloudflare.com')) return parseCloudflareTrace(body);
   return null;
 }
@@ -207,17 +270,49 @@ String ipApiQueryUrl([String? host]) =>
 String ipSbQueryUrl([String? host]) =>
     host == null ? 'https://api.ip.sb/geoip' : 'https://api.ip.sb/geoip/$host';
 
+String ipWhoIsQueryUrl([String? host]) =>
+    host == null ? 'https://ipwho.is' : 'https://ipwho.is/$host';
+
+String freeIpApiQueryUrl([String? host]) => host == null
+    ? 'https://free.freeipapi.com/api/v1/json'
+    : 'https://free.freeipapi.com/api/v1/json/$host';
+
 const cloudflareTraceUrl = 'https://www.cloudflare.com/cdn-cgi/trace';
 
-List<String> landingUrls(DetectionGeoSource source) => switch (source) {
-  DetectionGeoSource.ipApi => [ipApiQueryUrl()],
-  DetectionGeoSource.ipSb => [ipSbQueryUrl()],
-  DetectionGeoSource.auto => [
-    ipApiQueryUrl(),
-    ipSbQueryUrl(),
-    cloudflareTraceUrl,
-  ],
-};
+// Providers tried in order for a specific address. The trace endpoint
+// answers only for the caller, so it stays landing-only.
+const _autoChain = [
+  DetectionGeoSource.ipApi,
+  DetectionGeoSource.ipSb,
+  DetectionGeoSource.ipWhoIs,
+  DetectionGeoSource.freeIpApi,
+];
+
+List<DetectionGeoSource> _chainOf(DetectionGeoSource source) =>
+    source == DetectionGeoSource.auto ? _autoChain : [source];
+
+String _geoQueryUrl(DetectionGeoSource source, [String? host]) =>
+    switch (source) {
+      DetectionGeoSource.ipApi => ipApiQueryUrl(host),
+      DetectionGeoSource.ipSb => ipSbQueryUrl(host),
+      DetectionGeoSource.ipWhoIs => ipWhoIsQueryUrl(host),
+      DetectionGeoSource.freeIpApi => freeIpApiQueryUrl(host),
+      DetectionGeoSource.auto => ipApiQueryUrl(host),
+    };
+
+DetectionGeo? Function(String) _geoParser(DetectionGeoSource source) =>
+    switch (source) {
+      DetectionGeoSource.ipApi || DetectionGeoSource.auto => parseIpApiGeo,
+      DetectionGeoSource.ipSb => parseIpSbGeo,
+      DetectionGeoSource.ipWhoIs => parseIpWhoIsGeo,
+      DetectionGeoSource.freeIpApi => parseFreeIpApiGeo,
+    };
+
+List<String> landingUrls(DetectionGeoSource source) {
+  final urls = _chainOf(source).map(_geoQueryUrl).toList();
+  if (source == DetectionGeoSource.auto) urls.add(cloudflareTraceUrl);
+  return urls;
+}
 
 String? groupNameOf(Map<String, List<String>> groupMembers, String proxyName) {
   for (final entry in groupMembers.entries) {
@@ -679,12 +774,14 @@ class NetworkDetectionRunner {
     DetectionGeoSource source,
   ) async {
     if (ip == null) return null;
-    if (source != DetectionGeoSource.ipSb) {
-      final fromIpApi = await _fetchGeo(ipApiQueryUrl(ip), parseIpApiGeo);
-      if (fromIpApi != null) return fromIpApi;
-      if (source == DetectionGeoSource.ipApi) return null;
+    for (final attempt in _chainOf(source)) {
+      final geo = await _fetchGeo(
+        _geoQueryUrl(attempt, ip),
+        _geoParser(attempt),
+      );
+      if (geo != null) return geo;
     }
-    return _fetchGeo(ipSbQueryUrl(ip), parseIpSbGeo);
+    return null;
   }
 
   // A literal address is the configured server itself; a resolved name that

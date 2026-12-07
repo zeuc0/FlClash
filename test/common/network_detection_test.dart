@@ -69,6 +69,46 @@ void main() {
     expect(parseIpSbGeo('garbage'), isNull);
   });
 
+  test('parseIpWhoIsGeo reads the connection shape', () {
+    final geo = parseIpWhoIsGeo(
+      '{"success":true,"ip":"163.5.1.2","country":"Hong Kong",'
+      '"country_code":"HK","region":"Hong Kong","city":"Hong Kong",'
+      '"latitude":22.3,"longitude":114.2,'
+      '"timezone":{"id":"Asia/Hong_Kong"},'
+      '"connection":{"asn":24429,"org":"Example Ltd",'
+      '"isp":"Example ISP"}}',
+    );
+    expect(geo?.ip, '163.5.1.2');
+    expect(geo?.countryCode, 'HK');
+    expect(geo?.city, 'Hong Kong');
+    expect(geo?.asn, 24429);
+    expect(geo?.org, 'Example Ltd');
+    expect(geo?.isp, 'Example ISP');
+    expect(geo?.timezone, 'Asia/Hong_Kong');
+    expect(geo?.sourceName, 'ipwho.is');
+    expect(parseIpWhoIsGeo('{"success":false,"message":"invalid IP"}'), isNull);
+    expect(parseIpWhoIsGeo('{"success":true}'), isNull);
+    expect(parseIpWhoIsGeo('garbage'), isNull);
+  });
+
+  test('parseFreeIpApiGeo reads the v1 shape', () {
+    final geo = parseFreeIpApiGeo(
+      '{"ipAddress":"163.5.1.2","countryName":"Hong Kong",'
+      '"countryCode":"HK","regionName":"Hong Kong",'
+      '"cityName":"Hong Kong","latitude":22.3,"longitude":114.2,'
+      '"asn":"13335","asnOrganization":"Example Ltd","isProxy":false}',
+    );
+    expect(geo?.ip, '163.5.1.2');
+    expect(geo?.countryCode, 'HK');
+    expect(geo?.asn, 13335);
+    expect(geo?.org, 'Example Ltd');
+    expect(geo?.isp, 'Example Ltd');
+    expect(geo?.sourceName, 'freeipapi.com');
+    expect(parseFreeIpApiGeo('{"message":"rate limited"}'), isNull);
+    expect(parseFreeIpApiGeo('{"ipAddress":""}'), isNull);
+    expect(parseFreeIpApiGeo('garbage'), isNull);
+  });
+
   test('parseCloudflareTrace reads ip and loc lines', () {
     final geo = parseCloudflareTrace(
       'fl=1\nip=163.5.1.2\nts=1\nvisit_scheme=https\nloc=HK\n',
@@ -98,18 +138,40 @@ void main() {
       )?.ip,
       '1.2.3.4',
     );
+    expect(
+      parseProxiedGeo(
+        'https://ipwho.is/1.2.3.4',
+        '{"success":true,"ip":"1.2.3.4"}',
+      )?.ip,
+      '1.2.3.4',
+    );
+    expect(
+      parseProxiedGeo(
+        'https://free.freeipapi.com/api/v1/json/1.2.3.4',
+        '{"ipAddress":"1.2.3.4"}',
+      )?.ip,
+      '1.2.3.4',
+    );
     expect(parseProxiedGeo('https://example.com/x', '{}'), isNull);
   });
 
   test('landingUrls follows the chosen source', () {
     expect(landingUrls(DetectionGeoSource.ipApi), ['http://ip-api.com/json']);
     expect(landingUrls(DetectionGeoSource.ipSb), ['https://api.ip.sb/geoip']);
+    expect(landingUrls(DetectionGeoSource.ipWhoIs), ['https://ipwho.is']);
+    expect(landingUrls(DetectionGeoSource.freeIpApi), [
+      'https://free.freeipapi.com/api/v1/json',
+    ]);
     expect(landingUrls(DetectionGeoSource.auto), [
       'http://ip-api.com/json',
       'https://api.ip.sb/geoip',
+      'https://ipwho.is',
+      'https://free.freeipapi.com/api/v1/json',
       'https://www.cloudflare.com/cdn-cgi/trace',
     ]);
     expect(DetectionGeoSource.byId('ip-api'), DetectionGeoSource.ipApi);
+    expect(DetectionGeoSource.byId('ipwho.is'), DetectionGeoSource.ipWhoIs);
+    expect(DetectionGeoSource.byId('freeipapi'), DetectionGeoSource.freeIpApi);
     expect(DetectionGeoSource.byId('nope'), DetectionGeoSource.auto);
     expect(DetectionGeoSource.byId(null), DetectionGeoSource.auto);
   });
@@ -320,6 +382,56 @@ void main() {
       await runner.probeEntryGeo('59.38.1.2', DetectionGeoSource.ipSb),
       isNull,
     );
+  });
+
+  test('probeEntryGeo falls through the auto chain to ipwho.is', () async {
+    final requested = <Uri>[];
+    final runner = NetworkDetectionRunner(
+      lookup: (host) async => [InternetAddress('59.38.1.2')],
+      connect: (address, port) async => 18,
+      fetch: (url) async {
+        requested.add(url);
+        if (url.host == 'ipwho.is') {
+          return '{"success":true,"ip":"59.38.1.2","country":"China",'
+              '"country_code":"CN","city":"Guangzhou",'
+              '"connection":{"asn":4134,"org":"CHINANET",'
+              '"isp":"CHINANET"}}';
+        }
+        throw HttpException('down', uri: url);
+      },
+    );
+    final geo = await runner.probeEntryGeo(
+      '59.38.1.2',
+      DetectionGeoSource.auto,
+    );
+    expect(geo?.city, 'Guangzhou');
+    expect(geo?.asn, 4134);
+    expect(geo?.sourceName, 'ipwho.is');
+    expect(requested.map((uri) => uri.host), [
+      'ip-api.com',
+      'api.ip.sb',
+      'ipwho.is',
+    ]);
+  });
+
+  test('probeEntryGeo queries only the chosen source', () async {
+    final requested = <Uri>[];
+    final runner = NetworkDetectionRunner(
+      lookup: (host) async => [InternetAddress('59.38.1.2')],
+      connect: (address, port) async => 18,
+      fetch: (url) async {
+        requested.add(url);
+        return '{"ipAddress":"59.38.1.2","countryName":"Hong Kong",'
+            '"countryCode":"HK","asn":"13335",'
+            '"asnOrganization":"Example Ltd"}';
+      },
+    );
+    final geo = await runner.probeEntryGeo(
+      '59.38.1.2',
+      DetectionGeoSource.freeIpApi,
+    );
+    expect(geo?.countryCode, 'HK');
+    expect(requested.single.path, '/api/v1/json/59.38.1.2');
   });
 
   group('sameIp', () {

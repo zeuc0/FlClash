@@ -379,6 +379,8 @@ void main() {
     expect(find.text('Auto'), findsOneWidget);
     expect(find.text('ip-api.com'), findsOneWidget);
     expect(find.text('ip.sb'), findsOneWidget);
+    expect(find.text('ipwho.is'), findsOneWidget);
+    expect(find.text('freeipapi.com'), findsOneWidget);
   });
 
   testWidgets(
